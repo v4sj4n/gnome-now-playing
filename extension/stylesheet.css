@@ -67,16 +67,16 @@
     margin-top: 4px;
 }
 
-/* The size and corners of Quick Settings; the surface itself is the theme's. */
+/* The size and corners of Quick Settings; wide frosted glass card. */
 .popup-menu-content.np-panel {
-    width: 364px;
+    width: 472px;
     padding: 0;
-    border-radius: 36px;
+    border-radius: 30px;
 }
 
 .np-content {
-    padding: 18px;
-    border-radius: 35px;
+    padding: 16px 22px;
+    border-radius: 29px;
 }
 
 .np-header {
@@ -84,7 +84,7 @@
 }
 
 .np-seek-row {
-    margin-top: 6px;
+    margin-top: 8px;
 }
 
 .np-open, .np-seek-row {
@@ -112,7 +112,8 @@
 }
 
 .slider.np-seek {
-    min-height: 24px;
+    min-height: 26px;
+    -slider-handle-radius: 7px;
 }
 
 .slider.np-seek.np-readonly {
@@ -120,14 +121,14 @@
 }
 
 .np-times {
-    min-height: 24px;
+    min-height: 22px;
     font-size: 0.84em;
     font-feature-settings: "tnum";
 }
 
 .np-controls {
-    spacing: 12px;
-    margin-top: 4px;
+    spacing: 18px;
+    margin-top: 2px;
 }
 
 .np-mode {

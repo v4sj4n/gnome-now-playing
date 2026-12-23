@@ -1,7 +1,9 @@
 import Atk from 'gi://Atk';
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
@@ -17,10 +19,137 @@ function clock(seconds) {
     return `${hours ? hours + ':' + pad(minutes) : minutes}:${pad(Math.floor(seconds) % 60)}`;
 }
 
+const WavySlider = GObject.registerClass(
+class NowPlayingWavySlider extends Slider {
+    _init() {
+        super._init(0);
+        this._phase = 0;
+        this._amp = 0;
+        this._playing = false;
+        this._tickId = 0;
+        this.connect('destroy', () => this._stopWave());
+    }
+
+    setPlaying(playing, animate) {
+        const active = !!(playing && animate);
+        if (this._playing === active && (active || !animate))
+            return;
+        this._playing = active;
+        if (!animate) {
+            this._stopWave();
+            this._amp = 0;
+            this.queue_repaint();
+            return;
+        }
+        if (!this._tickId) {
+            let last = GLib.get_monotonic_time();
+            this._tickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => {
+                const now = GLib.get_monotonic_time();
+                const dt = Math.min(0.1, (now - last) / 1e6);
+                last = now;
+                const target = this._playing ? 1 : 0;
+                const step = dt / 0.22;
+                if (this._amp < target)
+                    this._amp = Math.min(target, this._amp + step);
+                else if (this._amp > target)
+                    this._amp = Math.max(target, this._amp - step);
+                if (this._amp > 0.001)
+                    this._phase = (this._phase + dt * 5.2) % (2 * Math.PI);
+                this.queue_repaint();
+                if (!this._playing && this._amp <= 0.001) {
+                    this._tickId = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                return GLib.SOURCE_CONTINUE;
+            });
+        }
+    }
+
+    _stopWave() {
+        if (this._tickId)
+            GLib.source_remove(this._tickId);
+        this._tickId = 0;
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const themeNode = this.get_theme_node();
+        const [width, height] = this.get_surface_size();
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
+        const cy = height / 2;
+        const pad = Math.max(this._handleRadius, 4 * scale);
+        const trackW = Math.max(0, width - 2 * pad);
+        const progress = Math.clamp(this._value / (this._maxValue || 1), 0, 1);
+        const startX = rtl ? width - pad : pad;
+        const endX = rtl ? pad : width - pad;
+        const handleX = rtl ? startX - trackW * progress : startX + trackW * progress;
+        const stroke = 3 * scale;
+
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setLineJoin(Cairo.LineJoin.ROUND);
+        cr.setLineWidth(stroke);
+
+        const bgColor = this._barLevelColor ?? themeNode.get_color('-barlevel-background-color');
+        const activeColor = this._barLevelActiveColor ?? themeNode.get_color('-barlevel-active-background-color');
+
+        // Remaining straight track
+        if (Math.abs(endX - handleX) > 0.5) {
+            cr.setSourceColor(bgColor);
+            cr.moveTo(handleX, cy);
+            cr.lineTo(endX, cy);
+            cr.stroke();
+        }
+
+        // Played wavy track
+        const span = Math.abs(handleX - startX);
+        if (span > 0.5) {
+            const amp = 3.2 * scale * this._amp;
+            const lambda = 20 * scale;
+            const step = 1.5 * scale;
+            const dir = rtl ? -1 : 1;
+            const k = 2 * Math.PI / lambda;
+            const taperWidth = 5 * scale;
+
+            cr.setSourceColor(activeColor);
+            cr.moveTo(startX, cy);
+            if (amp <= 0.1) {
+                cr.lineTo(handleX, cy);
+            } else {
+                for (let d = step; d < span; d += step) {
+                    const taper = Math.min(1, d / taperWidth, (span - d) / taperWidth);
+                    cr.lineTo(startX + dir * d, cy + amp * taper * Math.sin(d * k - this._phase));
+                }
+                cr.lineTo(handleX, cy);
+            }
+            cr.stroke();
+        }
+
+        // Vertical pill thumb (Samsung / Android media player style)
+        if (this._handleRadius > 0) {
+            const pillW = 4 * scale;
+            const pillH = Math.min(height - 2 * scale, Math.max(12 * scale, 2 * this._handleRadius));
+            const r = pillW / 2;
+            const x = handleX - pillW / 2;
+            const y = cy - pillH / 2;
+            cr.setSourceColor(themeNode.get_foreground_color());
+            cr.newSubPath();
+            cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+            cr.arc(x + pillW - r, y + r, r, 1.5 * Math.PI, 2 * Math.PI);
+            cr.arc(x + pillW - r, y + pillH - r, r, 0, 0.5 * Math.PI);
+            cr.arc(x + r, y + pillH - r, r, 0.5 * Math.PI, Math.PI);
+            cr.closePath();
+            cr.fill();
+        }
+
+        cr.$dispose();
+    }
+});
+
 export class Cover {
     constructor(artwork, small) {
-        const size = small ? 20 : 112;
-        const radius = small ? 4 : 12;
+        const size = small ? 20 : 92;
+        const radius = small ? 4 : 14;
         this.actor = new St.Widget({
             layout_manager: new Clutter.BinLayout(),
             style: `width: ${size}px; height: ${size}px; border-radius: ${radius}px;`,
@@ -238,7 +367,7 @@ export class Panel {
         this._labels.add_child(this.artist);
         this._labels.add_child(this.album);
 
-        this.slider = new Slider(0);
+        this.slider = new WavySlider();
         this.slider.add_style_class_name('np-seek');
         this.slider.accessible_name = 'Playback position';
         this._seekRow = new St.Bin({child: this.slider, style_class: 'np-seek-row'});
@@ -253,7 +382,10 @@ export class Panel {
             if (this._syncing)
                 return;
             if (this._dragging)
-                this.updateTime();
+                const settings = St.Settings.get();
+        const animate = settings.enable_animations && !settings.reduced_motion;
+        this.slider.setPlaying(playing && length > 0, animate);
+        this.updateTime();
             else
                 this._seek();
         });
@@ -262,7 +394,10 @@ export class Panel {
             if (this._dragTrack === this._track)
                 this._seek();
             this._dragTrack = null;
-            this.updateTime();
+            const settings = St.Settings.get();
+        const animate = settings.enable_animations && !settings.reduced_motion;
+        this.slider.setPlaying(playing && length > 0, animate);
+        this.updateTime();
         });
 
         this.sources = new Sources(players);
@@ -320,10 +455,25 @@ export class Panel {
         const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
         const paper = light ? 255 : 0;
         const glass = this._menu.box.has_style_class_name('bms-popup-liquid-glass');
-        const tint = glass ? 0.65 : light ? 0.22 : 0.4;
-        // A transparent popup can have anything behind it, including a white window.
-        this._box.style = node.get_background_color().alpha === 0
-            ? `color: rgb(${fg}); background-color: rgba(${paper},${paper},${paper},${tint});` : null;
+        if (node.get_background_color().alpha === 0) {
+            if (light) {
+                this._box.style = `color: rgb(${fg}); ` +
+                    `background-gradient-direction: vertical; ` +
+                    `background-gradient-start: rgba(255,255,255,${glass ? 0.58 : 0.48}); ` +
+                    `background-gradient-end: rgba(255,255,255,${glass ? 0.42 : 0.30}); ` +
+                    `border: 1px solid rgba(255,255,255,0.55); ` +
+                    `box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.7);`;
+            } else {
+                this._box.style = `color: rgb(${fg}); ` +
+                    `background-gradient-direction: vertical; ` +
+                    `background-gradient-start: rgba(255,255,255,${glass ? 0.13 : 0.10}); ` +
+                    `background-gradient-end: rgba(20,22,28,${glass ? 0.28 : 0.20}); ` +
+                    `border: 1px solid rgba(255,255,255,0.18); ` +
+                    `box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.22);`;
+            }
+        } else {
+            this._box.style = null;
+        }
         this._box.style_class = `np-content ${light ? 'np-light' : 'np-dark'}`;
         const accent = artwork.accent === '#ffffff' ? fg
             : artwork.accent.slice(1).match(/../g).map(hex => parseInt(hex, 16));
@@ -362,6 +512,7 @@ export class Panel {
         const player = this._players.current;
         if (!this._menu.isOpen || !player?.title) {
             this._track = null;
+            this.slider.setPlaying(false, false);
             return;
         }
         const {title, artist, album, length, playing, canSeek, identity} = player;
@@ -396,10 +547,16 @@ export class Panel {
             this.slider.remove_style_class_name('np-readonly');
         else
             this.slider.add_style_class_name('np-readonly');
+        const settings = St.Settings.get();
+        const animate = settings.enable_animations && !settings.reduced_motion;
+        this.slider.setPlaying(playing && length > 0, animate);
         this.updateTime();
         if (playing && length > 0) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-                this.updateTime();
+                const settings = St.Settings.get();
+        const animate = settings.enable_animations && !settings.reduced_motion;
+        this.slider.setPlaying(playing && length > 0, animate);
+        this.updateTime();
                 return GLib.SOURCE_CONTINUE;
             });
         }
