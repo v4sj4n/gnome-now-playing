@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -13,6 +14,11 @@ import {Spectrum} from './spectrum.js';
 import {Title} from './title.js';
 import {Visualizer} from './visualizer.js';
 
+const HOVER_OPEN_DELAY_MS = 80;
+const HOVER_CHECK_INTERVAL_MS = 100;
+const HOVER_CLOSE_DELAY_US = 260_000;
+const CLICK_GUARD_US = 500_000;
+
 export default class NowPlaying extends Extension {
     enable() {
         this.settings = this.getSettings();
@@ -20,6 +26,7 @@ export default class NowPlaying extends Extension {
         this.artwork = new Artwork();
         this.spectrum = new Spectrum();
         this.button = new PanelMenu.Button(0.5, 'Now Playing');
+        this.button.add_style_class_name('np-bar-button');
         this.button.hide();
 
         const row = new St.BoxLayout({style_class: 'np-bar'});
@@ -32,22 +39,43 @@ export default class NowPlaying extends Extension {
         row.add_child(this.gap);
         row.add_child(this.visualizer.actor);
         this.button.add_child(row);
-        this.hint = new Hint(this.button, this.gap);
+        this.hint = new Hint(this.settings, this.button, this.gap);
         this.panel = new Panel(this.button.menu, this.players, this.artwork, () => this.openPreferences());
+        this.button.menu.actor.set_pivot_point(0.5, 0);
+
+        const origToggle = this.button.menu.toggle.bind(this.button.menu);
+        this.button.menu.toggle = () => {
+            if (this.button.menu.isOpen && this._hoverOpened &&
+                GLib.get_monotonic_time() - this._hoverOpenedAt < CLICK_GUARD_US)
+                return;
+            origToggle();
+        };
 
         this.players.connect('changed', () => this._update());
         this.players.connect('sources', () => this.panel.syncSources());
         this.players.connect('position', () => this.panel.updateTime());
         this.artwork.connect('changed', () => this._updateCover());
-        this.button.menu.connect('open-state-changed', () => {
+        this.button.menu.connect('open-state-changed', (_menu, open) => {
+            this._animateMenu(open);
+            this._syncHoverWatch(open);
             this._syncMotion();
             this.panel.sync();
             this.panel.syncSources();
         });
+        this.button.menu.actor.connect('notify::visible', () => {
+            if (!this.button.menu.actor.visible) {
+                this.button.menu.actor.remove_all_transitions();
+                this.button.menu.actor.set_scale(1, 1);
+            }
+        });
+        this.button.connect('notify::hover', () => this._onButtonHover());
         this.button.connect('notify::mapped', () => this._syncMotion());
         this.button.connect('destroy', () => this._dispose());
         this.gap.connect('notify::visible', () => this._syncTitle());
-        this.settings.connectObject('changed::show-title', () => this._syncTitle(), this);
+        this.settings.connectObject(
+            'changed::show-title', () => this._syncTitle(),
+            'changed::hover-expand', () => this._onHoverSettingChanged(),
+            this);
         global.display.connectObject('in-fullscreen-changed', () => this._syncMotion(), this);
         Main.layoutManager.connectObject('monitors-changed', () => this._syncMotion(), this);
         St.Settings.get().connectObject(
@@ -99,13 +127,136 @@ export default class NowPlaying extends Extension {
         this.title.sync(play, animate && this.title.visible);
     }
 
+    _clearHoverTimers() {
+        if (this._openTimer) {
+            GLib.source_remove(this._openTimer);
+            this._openTimer = 0;
+        }
+        if (this._collapseTimer) {
+            GLib.source_remove(this._collapseTimer);
+            this._collapseTimer = 0;
+        }
+    }
+
+    _onHoverSettingChanged() {
+        if (!this.settings.get_boolean('hover-expand')) {
+            this._clearHoverTimers();
+            this._hoverOpened = false;
+        } else if (this.button.menu.isOpen) {
+            this._syncHoverWatch(true);
+        }
+    }
+
+    _onButtonHover() {
+        if (!this.settings?.get_boolean('hover-expand'))
+            return;
+        if (this.button.hover && !this.button.menu.isOpen) {
+            if (!this._openTimer) {
+                this._openTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_OPEN_DELAY_MS, () => {
+                    this._openTimer = 0;
+                    if (this.button?.mapped && this.button.visible && this.button.hover &&
+                        !this.button.menu.isOpen && this.settings?.get_boolean('hover-expand')) {
+                        this._hoverOpened = true;
+                        this._hoverOpenedAt = GLib.get_monotonic_time();
+                        this.button.menu.open(true);
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        } else if (!this.button.hover && this._openTimer) {
+            GLib.source_remove(this._openTimer);
+            this._openTimer = 0;
+        }
+    }
+
+    _pointerInside() {
+        if (this.button.hover || this.button.menu.actor.hover || this.button.menu.box.hover)
+            return true;
+        const [px, py] = global.get_pointer();
+        const inActor = (actor, padX = 0, padTop = 0, padBottom = 0) => {
+            if (!actor?.mapped)
+                return false;
+            const [ax, ay] = actor.get_transformed_position();
+            const [aw, ah] = actor.get_transformed_size();
+            return px >= ax - padX && px <= ax + aw + padX &&
+                   py >= ay - padTop && py <= ay + ah + padBottom;
+        };
+        return inActor(this.button, 4, 4, 16) || inActor(this.button.menu.actor, 6, 16, 6);
+    }
+
+    _syncHoverWatch(open) {
+        if (this._collapseTimer) {
+            GLib.source_remove(this._collapseTimer);
+            this._collapseTimer = 0;
+        }
+        if (!open) {
+            this._hoverOpened = false;
+            return;
+        }
+        if (!this.settings?.get_boolean('hover-expand'))
+            return;
+        // Track leave only when opened by hover or while the pointer is on the island.
+        if (!this._hoverOpened && !this._pointerInside())
+            return;
+        this._lastInsideTime = GLib.get_monotonic_time();
+        this._collapseTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_CHECK_INTERVAL_MS, () => {
+            if (!this.button?.menu?.isOpen || !this.settings?.get_boolean('hover-expand')) {
+                this._collapseTimer = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            const now = GLib.get_monotonic_time();
+            if (this._pointerInside() || this.panel?.isDragging) {
+                this._lastInsideTime = now;
+                return GLib.SOURCE_CONTINUE;
+            }
+            if (now - this._lastInsideTime >= HOVER_CLOSE_DELAY_US) {
+                this._collapseTimer = 0;
+                this.button.menu.close(true);
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _animateMenu(open) {
+        const actor = this.button?.menu?.actor;
+        if (!actor)
+            return;
+        const settings = St.Settings.get();
+        if (!settings.enable_animations || settings.reduced_motion) {
+            actor.remove_all_transitions();
+            actor.set_scale(1, 1);
+            return;
+        }
+        if (open) {
+            actor.remove_transition('scale-x');
+            actor.remove_transition('scale-y');
+            actor.set_scale(0.72, 0.35);
+            actor.ease({
+                scale_x: 1,
+                scale_y: 1,
+                duration: 240,
+                mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+            });
+        } else {
+            actor.ease({
+                scale_x: 0.76,
+                scale_y: 0.4,
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            });
+        }
+    }
+
     disable() {
+        this._clearHoverTimers();
         this.notch?.destroy();
         this.notch = null;
         this.button?.destroy();
     }
 
     _dispose() {
+        this._clearHoverTimers();
         global.display.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         St.Settings.get().disconnectObject(this);

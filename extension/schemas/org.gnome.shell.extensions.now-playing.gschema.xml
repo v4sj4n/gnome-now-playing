@@ -11,5 +11,20 @@
       <summary>Show the song title in the top bar</summary>
       <description>Around the notch the title is never in the bar. It appears under it while the pointer is on the button.</description>
     </key>
+    <key name="hover-expand" type="b">
+      <default>true</default>
+      <summary>Auto-expand on hover</summary>
+      <description>Expand the player panel automatically when hovering over the top bar indicator and close it when leaving.</description>
+    </key>
+    <key name="date-on-left" type="b">
+      <default>true</default>
+      <summary>Move date to the left</summary>
+      <description>Place the system date and clock on the left side of the top bar.</description>
+    </key>
+    <key name="hide-activities" type="b">
+      <default>true</default>
+      <summary>Hide the Activities button</summary>
+      <description>Hide the top-left Activities workspace indicator so the date and clock sit at the far left.</description>
+    </key>
   </schema>
 </schemalist>

@@ -8,8 +8,8 @@ const SLIDE = 16;
 
 // The title under the notch, while the pointer is on a button that wraps around it.
 export class Hint {
-    constructor(button, gap) {
-        Object.assign(this, {_button: button, _gap: gap, _shown: false});
+    constructor(settings, button, gap) {
+        Object.assign(this, {_settings: settings, _button: button, _gap: gap, _shown: false});
         this._title = new Title({style_class: 'np-hint-title'});
         this.actor = new St.Bin({style_class: 'dash-label np-hint', child: this._title, visible: false, opacity: 0});
         // Behind the bar, so that it slides out from under it.
@@ -17,6 +17,7 @@ export class Hint {
         button.connect('notify::hover', () => this._sync());
         button.menu.connect('open-state-changed', () => this._sync());
         gap.connect('notify::mapped', () => this._sync());
+        settings.connectObject('changed::hover-expand', () => this._sync(), this);
     }
 
     set text(text) {
@@ -35,7 +36,8 @@ export class Hint {
     }
 
     _sync() {
-        const shown = this._gap.mapped && this._button.hover && !this._button.menu.isOpen;
+        const shown = !this._settings.get_boolean('hover-expand') &&
+            this._gap.mapped && this._button.hover && !this._button.menu.isOpen;
         if (shown === this._shown)
             return;
         this._shown = shown;
@@ -65,6 +67,7 @@ export class Hint {
 
     destroy() {
         this._shown = false;
+        this._settings.disconnectObject(this);
         this.actor.destroy();
     }
 }

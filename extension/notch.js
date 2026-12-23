@@ -46,15 +46,77 @@ export class Notch {
             if (extension.uuid === TOPBAR)
                 this._attach(extension);
         }, this);
-        settings.connectObject('changed::wrap-notch',
-            () => this._attach(Main.extensionManager.lookup(TOPBAR)), this);
+        settings.connectObject(
+            'changed::wrap-notch', () => this._attach(Main.extensionManager.lookup(TOPBAR)),
+            'changed::date-on-left', () => this._onDateSettingChanged(),
+            'changed::hide-activities', () => this._syncActivities(),
+            this);
+        Main.sessionMode.connectObject('updated', () => this._syncActivities(), this);
         St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => this.sync(), this);
         this._attach(Main.extensionManager.lookup(TOPBAR));
+        this._syncDatePosition();
+        this._syncActivities();
+    }
+
+    _syncActivities(forceRestore = false) {
+        const activities = Main.panel.statusArea.activities?.container;
+        if (!activities)
+            return;
+        const hide = !forceRestore && this._settings.get_boolean('hide-activities');
+        if (hide) {
+            if (activities.visible) {
+                this._hidActivities = true;
+                activities.hide();
+            }
+        } else if (this._hidActivities) {
+            this._hidActivities = false;
+            activities.show();
+        }
+    }
+
+    _onDateSettingChanged() {
+        this._attach(Main.extensionManager.lookup(TOPBAR));
+        this._topbar?._syncLayout();
+        this._syncDatePosition();
+    }
+
+    _syncDatePosition(forceRestore = false) {
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        const container = dateMenu?.container;
+        if (!container)
+            return;
+        const wantLeft = !forceRestore && this._settings.get_boolean('date-on-left');
+        const leftBox = Main.panel._leftBox;
+        const centerBox = Main.panel._centerBox;
+        if (wantLeft) {
+            if (container.get_parent() !== leftBox) {
+                this._origDateParent = container.get_parent();
+                this._origDateIndex = this._origDateParent?.get_children().indexOf(container) ?? -1;
+                this._origDateParent?.remove_child(container);
+                const activities = Main.panel.statusArea.activities?.container;
+                const actIdx = activities && activities.get_parent() === leftBox
+                    ? leftBox.get_children().indexOf(activities) : -1;
+                leftBox.insert_child_at_index(container, actIdx + 1);
+            }
+        } else {
+            if (container.get_parent() === leftBox) {
+                leftBox.remove_child(container);
+                const targetParent = this._origDateParent && this._origDateParent.get_stage()
+                    ? this._origDateParent : centerBox;
+                const children = targetParent.get_children();
+                const idx = this._origDateIndex >= 0
+                    ? Math.min(this._origDateIndex, children.length) : 0;
+                targetParent.insert_child_at_index(container, idx);
+            }
+            this._origDateParent = null;
+            this._origDateIndex = -1;
+        }
     }
 
     _attach(extension) {
         const wrap = this._settings.get_boolean('wrap-notch');
-        const topbar = wrap && extension?.state === ExtensionState.ACTIVE ? extension.stateObj : null;
+        const dateLeft = this._settings.get_boolean('date-on-left');
+        const topbar = (wrap || dateLeft) && extension?.state === ExtensionState.ACTIVE ? extension.stateObj : null;
         if (topbar === this._topbar)
             return;
         this._detach();
@@ -62,16 +124,24 @@ export class Notch {
             return;
         this._topbar = topbar;
         const notch = this;
+        if (topbar._getCenterDateMenu) {
+            this._injections.overrideMethod(topbar, '_getCenterDateMenu', original => function () {
+                if (notch._settings.get_boolean('date-on-left'))
+                    return null;
+                return original.call(this);
+            });
+        }
         this._injections.overrideMethod(topbar, '_syncLayout', original => function () {
             original.call(this);
             notch._read();
         });
-        this._read();
+        topbar._syncLayout();
     }
 
     _detach() {
         const topbar = this._topbar;
         this._topbar = this._cutout = null;
+        this._syncDatePosition(true);
         this._injections.clear();
         this.sync();
         // Gives the date and time their own places back.
@@ -79,7 +149,9 @@ export class Notch {
     }
 
     _read() {
-        const cutout = this._topbar._findActiveCutout();
+        this._syncDatePosition();
+        const wrap = this._settings.get_boolean('wrap-notch');
+        const cutout = wrap ? this._topbar._findActiveCutout() : null;
         // Without a notch this is the privacy dot alone, which has no height for the bar to match.
         this._cutout = cutout?.geometry.minPanelHeight > 0 ? cutout : null;
         this.sync();
@@ -136,8 +208,10 @@ export class Notch {
 
     destroy() {
         Main.extensionManager.disconnectObject(this);
+        Main.sessionMode.disconnectObject(this);
         this._settings.disconnectObject(this);
         St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
+        this._syncActivities(true);
         this._detach();
         this._island.destroy();
     }

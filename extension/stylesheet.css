@@ -2,6 +2,33 @@
     spacing: 8px;
 }
 
+#panel .panel-button.np-bar-button,
+#panel .panel-button.np-bar-button:hover,
+#panel .panel-button.np-bar-button:focus,
+#panel .panel-button.np-bar-button:active,
+#panel .panel-button.np-bar-button:checked,
+#panel .panel-button.np-bar-button:active:hover,
+#panel .panel-button.np-bar-button:checked:hover,
+#panel .panel-button.np-bar-button:focus:hover,
+.panel-light-text #panel .panel-button.np-bar-button,
+.panel-light-text #panel .panel-button.np-bar-button:hover,
+.panel-light-text #panel .panel-button.np-bar-button:focus,
+.panel-light-text #panel .panel-button.np-bar-button:active,
+.panel-light-text #panel .panel-button.np-bar-button:checked,
+.panel-light-text #panel .panel-button.np-bar-button:active:hover,
+.panel-light-text #panel .panel-button.np-bar-button:checked:hover,
+.panel-light-text #panel .panel-button.np-bar-button:focus:hover,
+.contrasted-panel .panel-button.np-bar-button,
+.contrasted-panel .panel-button.np-bar-button:hover,
+.contrasted-panel .panel-button.np-bar-button:focus,
+.contrasted-panel .panel-button.np-bar-button:active,
+.contrasted-panel .panel-button.np-bar-button:checked {
+    background-color: #000000 !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+}
+
 .np-thumb, .np-dark .np-cover {
     background-color: rgba(255, 255, 255, 0.1);
 }
@@ -31,16 +58,37 @@
     height: 18px;
 }
 
-/* The size and corners of Quick Settings; the surface itself is the theme's. */
-.popup-menu-content.np-panel {
+.popup-menu-boxpointer.np-boxpointer {
+    -arrow-rise: 0px;
+    -arrow-base: 0px;
+    -arrow-border-width: 0px;
+    -arrow-background-color: transparent;
+    -arrow-border-color: transparent;
+    margin-top: 4px;
+}
+
+/* The size and corners of Quick Settings; solid black Dynamic Island surface. */
+.popup-menu-content.np-panel,
+.bms-popup-background-light .popup-menu-content.np-panel,
+.bms-popup-surface-light .popup-menu-content.np-panel,
+.bms-popup-background-dark .popup-menu-content.np-panel,
+.bms-popup-surface-dark .popup-menu-content.np-panel {
     width: 364px;
     padding: 0;
+    border: none !important;
     border-radius: 36px;
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
 }
 
 .np-content {
     padding: 18px;
     border-radius: 35px;
+    background-color: #000000;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
 }
 
 .np-header {

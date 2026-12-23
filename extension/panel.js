@@ -204,6 +204,10 @@ export class Panel {
         this._menu = menu;
         this._players = players;
         this._openPreferences = openPreferences;
+        menu.actor.add_style_class_name('np-boxpointer');
+        menu.actor.reactive = true;
+        menu.actor.track_hover = true;
+        menu.box.track_hover = true;
         menu.box.add_style_class_name('np-panel');
         menu.box.add_style_class_name('bms-popup-blur-target');
         menu.box.add_style_class_name('bms-redraw-blur-instant');
@@ -304,6 +308,10 @@ export class Panel {
         });
     }
 
+    get isDragging() {
+        return !!this._dragging;
+    }
+
     updateCover(artwork) {
         this.cover.sync(artwork);
         this._colors(artwork);
@@ -312,26 +320,18 @@ export class Panel {
     _colors(artwork) {
         if (!this._menu.box.mapped)
             return;
-        const node = this._menu.box.get_theme_node();
-        const {red, green, blue} = node.get_foreground_color();
-        const fg = [red, green, blue];
-        const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
-        const paper = light ? 255 : 0;
-        const glass = this._menu.box.has_style_class_name('bms-popup-liquid-glass');
-        const tint = glass ? 0.65 : light ? 0.22 : 0.4;
-        // A transparent popup can have anything behind it, including a white window.
-        this._box.style = node.get_background_color().alpha === 0
-            ? `color: rgb(${fg}); background-color: rgba(${paper},${paper},${paper},${tint});` : null;
-        this._box.style_class = `np-content ${light ? 'np-light' : 'np-dark'}`;
+        const fg = [255, 255, 255];
+        this._box.style = null;
+        this._box.style_class = 'np-content np-dark';
         // Adwaita draws the unfilled star at 35% opacity.
         this.like.child.style = `icon-shadow: 0 0 0 rgba(${fg},0.45);`;
         const accent = artwork.accent === '#ffffff' ? fg
             : artwork.accent.slice(1).match(/../g).map(hex => parseInt(hex, 16));
-        const mix = light ? 0.27 : 0.48;
+        const mix = 0.48;
         const fill = accent.map((value, i) => Math.round(value * mix + fg[i] * (1 - mix)));
         this.slider.style = `color: rgb(${fg}); -barlevel-background-color: rgba(${fg},0.24);
             -barlevel-active-background-color: rgb(${fill});`;
-        this.toggle.style = `background-color: rgb(${fg}); color: rgb(${paper},${paper},${paper});`;
+        this.toggle.style = `background-color: rgb(${fg}); color: rgb(0,0,0);`;
     }
 
     async _authorize() {
