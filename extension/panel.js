@@ -382,10 +382,7 @@ export class Panel {
             if (this._syncing)
                 return;
             if (this._dragging)
-                const settings = St.Settings.get();
-        const animate = settings.enable_animations && !settings.reduced_motion;
-        this.slider.setPlaying(playing && length > 0, animate);
-        this.updateTime();
+                this.updateTime();
             else
                 this._seek();
         });
@@ -394,10 +391,7 @@ export class Panel {
             if (this._dragTrack === this._track)
                 this._seek();
             this._dragTrack = null;
-            const settings = St.Settings.get();
-        const animate = settings.enable_animations && !settings.reduced_motion;
-        this.slider.setPlaying(playing && length > 0, animate);
-        this.updateTime();
+            this.updateTime();
         });
 
         this.sources = new Sources(players);
@@ -553,10 +547,7 @@ export class Panel {
         this.updateTime();
         if (playing && length > 0) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-                const settings = St.Settings.get();
-        const animate = settings.enable_animations && !settings.reduced_motion;
-        this.slider.setPlaying(playing && length > 0, animate);
-        this.updateTime();
+                this.updateTime();
                 return GLib.SOURCE_CONTINUE;
             });
         }
