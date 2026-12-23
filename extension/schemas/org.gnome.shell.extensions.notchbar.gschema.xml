@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.notchbar" path="/org/gnome/shell/extensions/notchbar/">
+    <key name="wrap-notch" type="b">
+      <default>true</default>
+      <summary>Wrap around the notch</summary>
+      <description>When off, the button has the same place and look on every screen.</description>
+    </key>
+    <key name="show-title" type="b">
+      <default>true</default>
+      <summary>Show the song title in the top bar</summary>
+      <description>Around the notch the title is never in the bar. It appears under it while the pointer is on the button.</description>
+    </key>
+    <key name="hover-expand" type="b">
+      <default>true</default>
+      <summary>Auto-expand on hover</summary>
+      <description>Expand the player panel automatically when hovering over the top bar indicator and close it when leaving.</description>
+    </key>
+    <key name="date-on-left" type="b">
+      <default>true</default>
+      <summary>Move date to the left</summary>
+      <description>Place the system date and clock on the left side of the top bar.</description>
+    </key>
+    <key name="hide-activities" type="b">
+      <default>true</default>
+      <summary>Hide the Activities button</summary>
+      <description>Hide the top-left Activities workspace indicator so the date and clock sit at the far left.</description>
+    </key>
+    <key name="animated-covers" type="b">
+      <default>false</default>
+      <summary>Look up animated covers on Apple Music</summary>
+      <description>Sends the artist and album of the current track to Apple to find its moving cover, and plays it with ffmpeg.</description>
+    </key>
+    <key name="pomodoro-presets" type="ai">
+      <default>[25, 5, 15]</default>
+      <summary>Pomodoro presets</summary>
+      <description>Timer durations in minutes offered as quick presets in the Utilities tab.</description>
+    </key>
+    <key name="pomodoro-sound-enabled" type="b">
+      <default>true</default>
+      <summary>Play a sound when a Pomodoro completes</summary>
+      <description>Whether to play an alert sound in addition to the notification when a timer finishes.</description>
+    </key>
+    <key name="weather-in-bar" type="b">
+      <default>true</default>
+      <summary>Show the weather in the top bar</summary>
+      <description>Shows the condition and temperature on the left, beside the date.</description>
+    </key>
+    <key name="weather-fallback-location" type="(sdd)">
+      <default>('', 0.0, 0.0)</default>
+      <summary>Fallback weather location</summary>
+      <description>City name, latitude and longitude used when org.gnome.Weather has no configured location.</description>
+    </key>
+    <key name="weather-refresh-minutes" type="u">
+      <default>30</default>
+      <summary>Weather refresh interval</summary>
+      <description>Minutes between weather updates.</description>
+    </key>
+    <key name="clipboard-max-texts" type="u">
+      <default>20</default>
+      <summary>Maximum stored text entries</summary>
+      <description>How many of the most recent copied text entries the clipboard history keeps.</description>
+    </key>
+    <key name="clipboard-max-images" type="u">
+      <default>10</default>
+      <summary>Maximum stored image entries</summary>
+      <description>How many of the most recent copied images the clipboard history keeps.</description>
+    </key>
+    <key name="clipboard-paused" type="b">
+      <default>false</default>
+      <summary>Pause clipboard capture</summary>
+      <description>When on, new clipboard content is not recorded.</description>
+    </key>
+    <key name="clipboard-max-image-bytes" type="u">
+      <default>8388608</default>
+      <summary>Maximum image payload size</summary>
+      <description>Images larger than this many bytes are not stored.</description>
+    </key>
+    <key name="ai-t3code" type="b">
+      <default>true</default>
+      <summary>Show T3 Code sessions</summary>
+      <description>Reads the running threads of T3 Code from its local database. Needs the sqlite3 tool.</description>
+    </key>
+    <key name="ai-agent-http-endpoints" type="as">
+      <default>[]</default>
+      <summary>AI agent HTTP endpoints</summary>
+      <description>Loopback URLs (127.0.0.1 or localhost only) polled for AI agent session status.</description>
+    </key>
+    <key name="ai-completed-ttl-seconds" type="u">
+      <default>600</default>
+      <summary>AI session retention</summary>
+      <description>Seconds a done or failed AI agent session is kept before being pruned.</description>
+    </key>
+  </schema>
+</schemalist>

@@ -1,8 +1,8 @@
 {
-  "uuid": "now-playing@formalsnake.dev",
-  "name": "Now Playing",
-  "description": "The current track in the top bar: its cover, animated when Apple Music has one, a live spectrum, and a Dynamic Island panel with playback controls.",
+  "uuid": "notchbar@vasjan.com",
+  "name": "Notchbar",
+  "description": "The current track in the top bar with a live spectrum, and a panel with playback controls, a timer, weather, clipboard history, a system monitor and local AI agents.\n\nThis extension reads the clipboard: it watches for copied text and images and saves the most recent ones on this computer, in ~/.cache/notchbar, to show them in its history. It skips entries that password managers mark as secret, can be paused, and never sends the clipboard anywhere.\n\nOptional animated covers are off by default. When on, the artist and album of the current track are sent to Apple.\n\nA fork of Now Playing by Kyan de Sutter (FormalSnake).",
   "url": "https://github.com/v4sj4n/gnome-now-playing",
-  "settings-schema": "org.gnome.shell.extensions.now-playing",
+  "settings-schema": "org.gnome.shell.extensions.notchbar",
   "shell-version": ["51"]
 }

@@ -1,0 +1,197 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
+import {
+    parseCpuTimes,
+    cpuUsagePercent,
+    parseMeminfo,
+    parseNetDev,
+    parseDefaultGateway,
+    parseHwmonTemp,
+} from './sysStatsParser.js';
+
+Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
+Gio._promisify(Gio.File.prototype, 'enumerate_children_async', 'enumerate_children_finish');
+Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async', 'next_files_finish');
+
+const INTERVAL_MS = 2000;
+const DECODER = new TextDecoder();
+
+async function readText(path, cancellable) {
+    const [contents] = await Gio.File.new_for_path(path).load_contents_async(cancellable);
+    return DECODER.decode(contents);
+}
+
+/**
+ * This machine's IPv4 address on the network of its default gateway, or null
+ * when offline. Connecting a UDP socket sends nothing: it only makes the kernel
+ * pick the source address. Asking for the gateway rather than an outside host
+ * keeps the LAN address when a VPN is up.
+ */
+function localAddress(routes) {
+    const gateway = parseDefaultGateway(routes);
+    if (!gateway)
+        return null;
+    let socket = null;
+    try {
+        socket = Gio.Socket.new(
+            Gio.SocketFamily.IPV4, Gio.SocketType.DATAGRAM, Gio.SocketProtocol.UDP);
+        socket.connect(Gio.InetSocketAddress.new_from_string(gateway, 9), null);
+        return socket.get_local_address().get_address().to_string();
+    } catch {
+        return null;
+    } finally {
+        socket?.close();
+    }
+}
+
+/**
+ * CPU, RAM, network and temperature stats read asynchronously from /proc and
+ * /sys/class/hwmon. Polls only while started: start() when the Monitor tab opens,
+ * stop() when it closes or the panel hides, so a collapsed hub costs nothing. Emits
+ * 'updated' with {cpuPercent, ramUsed, ramTotal, netUp, netDown, localIp, tempCelsius};
+ * network rates are bytes per second, localIp is null when offline and tempCelsius is
+ * null when no sensor read succeeded.
+ */
+export class SysStatsService extends EventEmitter {
+    constructor() {
+        super();
+        this._timerId = 0;
+        this._cancellable = null;
+        this._sampling = false;
+        this._prevCpu = null;
+        this._prevNet = null;
+        this._prevNetAt = 0;
+    }
+
+    get active() {
+        return this._timerId !== 0;
+    }
+
+    start() {
+        if (this.active)
+            return;
+        this._cancellable = new Gio.Cancellable();
+        this._sample().catch(logError);
+        this._timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, INTERVAL_MS, () => {
+            this._sample().catch(logError);
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    stop() {
+        if (this._timerId) {
+            GLib.source_remove(this._timerId);
+            this._timerId = 0;
+        }
+        this._cancellable?.cancel();
+        this._cancellable = null;
+        this._prevCpu = null;
+        this._prevNet = null;
+    }
+
+    destroy() {
+        this.stop();
+        this.disconnectAll();
+    }
+
+    async _sample() {
+        if (this._sampling || !this._cancellable)
+            return;
+        this._sampling = true;
+        const cancellable = this._cancellable;
+        try {
+            const [stat, meminfo, netdev, routes, temp] = await Promise.all([
+                readText('/proc/stat', cancellable).catch(() => ''),
+                readText('/proc/meminfo', cancellable).catch(() => ''),
+                readText('/proc/net/dev', cancellable).catch(() => ''),
+                readText('/proc/net/route', cancellable).catch(() => ''),
+                this._readTemperature(cancellable).catch(() => null),
+            ]);
+            if (cancellable.is_cancelled())
+                return;
+            this.emit('updated', {
+                cpuPercent: this._cpuPercent(stat),
+                ...parseMeminfo(meminfo),
+                ...this._network(netdev),
+                localIp: localAddress(routes),
+                tempCelsius: temp,
+            });
+        } finally {
+            this._sampling = false;
+        }
+    }
+
+    /** Percentage of non-idle time since the previous sample, 0 on the first one. */
+    _cpuPercent(stat) {
+        const times = parseCpuTimes(stat);
+        if (!times)
+            return 0;
+        const previous = this._prevCpu;
+        this._prevCpu = times;
+        return cpuUsagePercent(previous, times);
+    }
+
+    /** Bytes per second since the previous sample, summed over every interface but lo. */
+    _network(netdev) {
+        const {down, up} = parseNetDev(netdev);
+        const now = GLib.get_monotonic_time();
+        const previous = this._prevNet;
+        const elapsed = previous ? (now - this._prevNetAt) / 1e6 : 0;
+        this._prevNet = {down, up};
+        this._prevNetAt = now;
+        if (!previous || elapsed <= 0)
+            return {netUp: 0, netDown: 0};
+        return {
+            netUp: Math.max(0, (up - previous.up) / elapsed),
+            netDown: Math.max(0, (down - previous.down) / elapsed),
+        };
+    }
+
+    /** The hottest temp*_input reading across all hwmon devices, in °C. */
+    async _readTemperature(cancellable) {
+        const root = Gio.File.new_for_path('/sys/class/hwmon');
+        const temps = [];
+        for (const name of await this._listNames(root, cancellable)) {
+            if (name.startsWith('hwmon'))
+                temps.push(...await this._hwmonTemps(root.get_child(name), cancellable));
+        }
+        return temps.length ? Math.max(...temps) : null;
+    }
+
+    async _hwmonTemps(dir, cancellable) {
+        const temps = [];
+        for (const name of await this._listNames(dir, cancellable)) {
+            if (!/^temp\d+_input$/.test(name))
+                continue;
+            try {
+                const text = await readText(dir.get_child(name).get_path(), cancellable);
+                const celsius = parseHwmonTemp(text);
+                if (celsius !== null)
+                    temps.push(celsius);
+            } catch {
+                // A sensor that cannot be read is simply skipped.
+            }
+        }
+        return temps;
+    }
+
+    async _listNames(dir, cancellable) {
+        let enumerator;
+        try {
+            enumerator = await dir.enumerate_children_async(
+                'standard::name', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
+        } catch {
+            return [];
+        }
+        const names = [];
+        for (;;) {
+            // next_files_async resolves to the array of infos itself, empty when done.
+            const files = await enumerator.next_files_async(64, GLib.PRIORITY_DEFAULT, cancellable);
+            if (!files?.length)
+                return names;
+            for (const info of files)
+                names.push(info.get_name());
+        }
+    }
+}

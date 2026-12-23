@@ -9,7 +9,7 @@ const TOPBAR = 'aurora-topbar@aurorasilicon.org';
 
 // Puts its child at a place in the top bar, wherever the centre box puts this.
 const Island = GObject.registerClass(
-class NowPlayingIsland extends St.Widget {
+class NotchbarIsland extends St.Widget {
     place(x, reserve) {
         this._x = x;
         this._reserve = reserve;
@@ -38,8 +38,8 @@ class NowPlayingIsland extends St.Widget {
 // Wraps the button around the notch while Aurora Top Bar has one in the bar. That extension knows
 // the notch and lays out the date and time beside it, so both come from its private methods.
 export class Notch {
-    constructor(settings, button, row, gap, tail) {
-        Object.assign(this, {_settings: settings, _button: button, _row: row, _gap: gap, _tail: tail});
+    constructor(settings, button, row, gap, lead, tail, onDateMoved) {
+        Object.assign(this, {_settings: settings, _button: button, _row: row, _gap: gap, _lead: lead, _tail: tail, _onDateMoved: onDateMoved});
         this._island = new Island({y_expand: true});
         this._injections = new InjectionManager();
         Main.extensionManager.connectObject('extension-state-changed', (_manager, extension) => {
@@ -81,6 +81,11 @@ export class Notch {
     }
 
     _syncDatePosition(forceRestore = false) {
+        this._moveDate(forceRestore);
+        this._onDateMoved();
+    }
+
+    _moveDate(forceRestore) {
         const dateMenu = Main.panel.statusArea.dateMenu;
         const container = dateMenu?.container;
         if (!container)
@@ -171,6 +176,8 @@ export class Notch {
     }
 
     sync() {
+        this._lead.min_width_set = this._lead.natural_width_set = false;
+        this._tail.min_width_set = this._tail.natural_width_set = false;
         if (!this._cutout) {
             this._move(Main.panel._rightBox, false);
             this._button.menu.setSourceAlignment(0.5);
@@ -189,6 +196,9 @@ export class Notch {
         const left = Math.floor(geometry.left - geometry.leftGap);
         const right = Math.ceil(geometry.right + geometry.rightGap);
         this._gap.width = right - left;
+        // Equal wings, so that the button is centred on the notch, as its popup is.
+        const wing = Math.max(...[this._lead, this._tail].map(actor => actor.get_preferred_width(-1)[1]));
+        this._lead.width = this._tail.width = wing;
         const [, width] = this._button.get_preferred_width(-1);
         const [, content] = this._row.get_preferred_width(-1);
         const [, tail] = this._tail.get_preferred_width(-1);

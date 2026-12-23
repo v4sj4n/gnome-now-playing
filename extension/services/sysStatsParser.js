@@ -1,0 +1,90 @@
+// Pure parsers for /proc/stat, /proc/meminfo, /proc/net/dev and hwmon sensor
+// files, extracted from SysStatsService so they can be unit-tested outside
+// GNOME Shell (the service module imports resource:/// shell modules that
+// plain gjs cannot load). No GI imports here.
+
+/**
+ * Parses the aggregate 'cpu ' line of /proc/stat (not the per-CPU 'cpuN'
+ * lines) into {idle, total} jiffies; idle includes iowait. Returns null when
+ * the content has no aggregate cpu line.
+ */
+export function parseCpuTimes(stat) {
+    const line = stat.split('\n').find(l => l.startsWith('cpu '));
+    if (!line)
+        return null;
+    const fields = line.trim().split(/\s+/).slice(1).map(Number);
+    const idle = (fields[3] ?? 0) + (fields[4] ?? 0); // idle + iowait
+    const total = fields.reduce((sum, value) => sum + value, 0);
+    return {idle, total};
+}
+
+/**
+ * Percentage of non-idle time between two parseCpuTimes() samples, clamped to
+ * 0..100. Returns 0 when there is no previous sample or no time passed.
+ */
+export function cpuUsagePercent(previous, current) {
+    if (!previous || !current || current.total <= previous.total)
+        return 0;
+    const usage = 1 - (current.idle - previous.idle) / (current.total - previous.total);
+    return Math.min(100, Math.max(0, usage * 100));
+}
+
+/** Parses /proc/meminfo into {ramUsed, ramTotal} in bytes. */
+export function parseMeminfo(meminfo) {
+    const values = {};
+    for (const line of meminfo.split('\n')) {
+        const match = line.match(/^(\w+):\s+(\d+)/);
+        if (match)
+            values[match[1]] = Number(match[2]) * 1024; // kB to bytes
+    }
+    const total = values.MemTotal ?? 0;
+    const available = values.MemAvailable ?? values.MemFree ?? 0;
+    return {ramUsed: Math.max(0, total - available), ramTotal: total};
+}
+
+/**
+ * Sums the receive and transmit byte counters of /proc/net/dev over every
+ * interface except lo, as {down, up} totals in bytes.
+ */
+export function parseNetDev(netdev) {
+    let down = 0;
+    let up = 0;
+    for (const line of netdev.split('\n').slice(2)) {
+        const match = line.match(/^\s*([^:]+):\s*(.*)$/);
+        if (!match || match[1].trim() === 'lo')
+            continue;
+        const fields = match[2].trim().split(/\s+/).map(Number);
+        down += fields[0] ?? 0;
+        up += fields[8] ?? 0;
+    }
+    return {down, up};
+}
+
+/**
+ * The IPv4 gateway of the lowest-metric default route in /proc/net/route, in
+ * dotted form. Returns null when there is no default route with a gateway.
+ */
+export function parseDefaultGateway(routes) {
+    let best = null;
+    for (const line of routes.split('\n').slice(1)) {
+        const [, destination, gateway, , , , metric, mask] = line.trim().split(/\s+/);
+        if (destination !== '00000000' || mask !== '00000000' || gateway === '00000000')
+            continue;
+        if (!best || Number(metric) < best.metric)
+            best = {gateway, metric: Number(metric)};
+    }
+    // The kernel prints the address as a little-endian hex word.
+    return best?.gateway.match(/../g).reverse().map(byte => parseInt(byte, 16)).join('.') ?? null;
+}
+
+/**
+ * Parses one hwmon temperature sensor reading (millidegrees Celsius) into
+ * degrees Celsius. Returns null when the value is not a sane sensor reading,
+ * so a misbehaving sensor never renders nonsense.
+ */
+export function parseHwmonTemp(text) {
+    const millidegrees = Number(text.trim());
+    if (!Number.isFinite(millidegrees) || millidegrees <= -100000 || millidegrees >= 200000)
+        return null;
+    return millidegrees / 1000;
+}

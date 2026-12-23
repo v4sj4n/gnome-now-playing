@@ -144,7 +144,7 @@ export class Spectrum {
                 await this._capture(stream, cancellable);
         } catch (error) {
             if (!cancellable.is_cancelled())
-                console.warn(`Now Playing: ${error.message}`);
+                console.warn(`Notchbar: ${error.message}`);
             // PipeWire's tools are not installed.
             if (error.matches?.(GLib.SpawnError, GLib.SpawnError.NOENT))
                 return;
@@ -165,7 +165,7 @@ export class Spectrum {
         // Without dont-fallback a lost stream would leave this on the microphone, and as an ordinary
         // input stream it would light the shell's microphone indicator.
         const props = {
-            'node.name': 'now-playing-spectrum',
+            'node.name': 'notchbar-spectrum',
             'media.class': 'Stream/Input/Audio/Internal',
             'node.dont-fallback': true,
             'stream.capture.sink': !stream,

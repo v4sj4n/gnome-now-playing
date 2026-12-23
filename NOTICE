@@ -1,5 +1,7 @@
-Now Playing is GPL-2.0-or-later (see LICENSE). Two parts of it are earlier work by the same author,
-Kyan de Sutter (FormalSnake), which was published under the MIT licence below:
+Notchbar is GPL-2.0-or-later (see LICENSE). It is a fork of Now Playing by Kyan de Sutter (FormalSnake),
+https://github.com/FormalSnake/gnome-now-playing, which has the same licence.
+
+Two parts of Now Playing are earlier work by Kyan de Sutter, which was published under the MIT licence below:
 
 - extension/applemusic.js: the Apple Music cover lookup, written for DankMaterialShell, now Dux Shell
   (https://github.com/duxlabs-dev/dux-shell/pull/2918), and then used in FormalShell.

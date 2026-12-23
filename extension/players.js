@@ -3,6 +3,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {pickCurrent} from './services/mprisOrdering.js';
 
 const PREFIX = 'org.mpris.MediaPlayer2.';
 const PATH = '/org/mpris/MediaPlayer2';
@@ -282,10 +283,7 @@ export class Players extends EventEmitter {
     }
 
     _pick(changed) {
-        const sources = this.sources;
-        const playing = sources.filter(player => player.playing).sort((a, b) => b.startedAt - a.startedAt);
-        const next = sources.find(player => player.busName === this.selected) ?? playing[0] ??
-            (sources.includes(this.current) ? this.current : sources[0]) ?? null;
+        const next = pickCurrent([...this._players.values()], this.selected, this.current);
         const same = next === this.current;
         this.current = next;
         if (!same || changed === next)

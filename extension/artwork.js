@@ -96,12 +96,15 @@ class Decoder {
 
 /**
  * The current track's cover as one ClutterContent, which any number of actors can show. It starts as
- * the player's own picture; while `play` is on and Apple Music has a moving cover, its frames follow
- * in the same content. Emits 'changed' when the picture, `accent` or `animated` changes.
+ * the player's own picture; while `play` is on, the animated-covers setting is on
+ * and Apple Music has a moving cover, its frames follow in the same content. Emits 'changed' when the picture, `accent` or `animated` changes.
  */
 export class Artwork extends EventEmitter {
-    constructor() {
+    constructor(settings) {
         super();
+        this._settings = settings;
+        settings.connectObject('changed::animated-covers', () => this._reload(), this);
+        this._player = null;
         this.content = St.ImageContent.new_with_preferred_size(STILL_SIZE, STILL_SIZE);
         this.accent = DEFAULT_ACCENT;
         this.hasCover = false;
@@ -114,6 +117,7 @@ export class Artwork extends EventEmitter {
     }
 
     destroy() {
+        this._settings.disconnectObject(this);
         this._cancellable?.cancel();
         this._stop();
         this._clearDelay();
@@ -121,8 +125,15 @@ export class Artwork extends EventEmitter {
         this.disconnectAll();
     }
 
+    /** Starts over with the current track, for when the setting changed. */
+    _reload() {
+        this._track = {artist: '', album: '', artUrl: ''};
+        this.setTrack(this._player);
+    }
+
     /** null when no player is left. */
     setTrack(player) {
+        this._player = player;
         const {artist, album, artUrl} = player ?? {artist: '', album: '', artUrl: ''};
         const before = this._track;
         if (before.artist === artist && before.album === album && before.artUrl === artUrl)
@@ -145,7 +156,7 @@ export class Artwork extends EventEmitter {
         }
         this._load(player, this._track, this._cancellable).catch(error => {
             if (!isCancelled(error))
-                console.warn(`Now Playing: ${error.message}`);
+                console.warn(`Notchbar: ${error.message}`);
         });
     }
 
@@ -162,12 +173,12 @@ export class Artwork extends EventEmitter {
         const still = this._loadStill(artUrl, cancellable).catch(error => {
             if (isCancelled(error))
                 return;
-            console.warn(`Now Playing: no cover: ${error.message}`);
+            console.warn(`Notchbar: no cover: ${error.message}`);
             this.hasCover = this.animated;
             this.accent = DEFAULT_ACCENT;
             this.emit('changed');
         });
-        if (!artist || !album) {
+        if (!artist || !album || !this._settings.get_boolean('animated-covers')) {
             await still;
             return;
         }
@@ -326,7 +337,7 @@ export class Artwork extends EventEmitter {
         const fail = error => {
             if (decoder !== this._decoder)
                 return;
-            console.warn(`Now Playing: the moving cover stopped: ${error.message}`);
+            console.warn(`Notchbar: the moving cover stopped: ${error.message}`);
             this._motion = null;
             this._stop();
         };

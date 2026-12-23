@@ -1,46 +1,54 @@
+/* Colours, radii and button states come from the shell theme (.popup-menu-content,
+   .button, .icon-button, .slider); this file only lays things out. */
+
+/* Top bar button */
 .np-bar {
     spacing: 8px;
 }
 
-#panel .panel-button.np-bar-button,
-#panel .panel-button.np-bar-button:hover,
-#panel .panel-button.np-bar-button:focus,
-#panel .panel-button.np-bar-button:active,
-#panel .panel-button.np-bar-button:checked,
-#panel .panel-button.np-bar-button:active:hover,
-#panel .panel-button.np-bar-button:checked:hover,
-#panel .panel-button.np-bar-button:focus:hover,
-.panel-light-text #panel .panel-button.np-bar-button,
-.panel-light-text #panel .panel-button.np-bar-button:hover,
-.panel-light-text #panel .panel-button.np-bar-button:focus,
-.panel-light-text #panel .panel-button.np-bar-button:active,
-.panel-light-text #panel .panel-button.np-bar-button:checked,
-.panel-light-text #panel .panel-button.np-bar-button:active:hover,
-.panel-light-text #panel .panel-button.np-bar-button:checked:hover,
-.panel-light-text #panel .panel-button.np-bar-button:focus:hover,
-.contrasted-panel .panel-button.np-bar-button,
-.contrasted-panel .panel-button.np-bar-button:hover,
-.contrasted-panel .panel-button.np-bar-button:focus,
-.contrasted-panel .panel-button.np-bar-button:active,
-.contrasted-panel .panel-button.np-bar-button:checked {
-    background-color: #000000 !important;
-    box-shadow: none !important;
-    border-color: transparent !important;
-    color: #ffffff !important;
+.np-bar-tail {
+    spacing: 4px;
 }
 
-.np-thumb, .np-dark .np-cover {
-    background-color: rgba(255, 255, 255, 0.1);
+.np-thumb, .np-cover {
+    background-color: rgba(128, 128, 128, 0.25);
 }
 
-.np-light .np-cover {
-    background-color: rgba(0, 0, 0, 0.1);
+.np-thumb StIcon {
+    icon-size: 13px;
 }
 
 .np-track {
     max-width: 168px;
     /* Between the end of a scrolling title and its start. */
     spacing: 2.5em;
+}
+
+.np-wave {
+    width: 22px;
+    height: 18px;
+}
+
+.np-bar-weather {
+    spacing: 6px;
+}
+
+/* Continues the notch, whatever the colour of the bar and the state of the button. */
+#panel .panel-button.np-idle,
+#panel .panel-button.np-idle:hover,
+#panel .panel-button.np-idle:focus,
+#panel .panel-button.np-idle:active,
+#panel .panel-button.np-idle:checked {
+    background-color: #000000 !important;
+    box-shadow: none !important;
+}
+
+.np-pill-label {
+    font-feature-settings: "tnum";
+}
+
+.np-pill-dots {
+    spacing: 4px;
 }
 
 /* Everything else is the label of the dash, as the theme draws it. */
@@ -53,67 +61,109 @@
     spacing: 2.5em;
 }
 
-.np-wave {
-    width: 22px;
-    height: 18px;
-}
-
-.popup-menu-boxpointer.np-boxpointer {
-    -arrow-rise: 0px;
-    -arrow-base: 0px;
-    -arrow-border-width: 0px;
-    -arrow-background-color: transparent;
-    -arrow-border-color: transparent;
-    margin-top: 4px;
-}
-
-/* The size and corners of Quick Settings; wide frosted glass card. */
+/* Popup */
 .popup-menu-content.np-panel {
-    width: 472px;
-    padding: 0;
-    border-radius: 30px;
+    padding: 12px;
 }
 
 .np-content {
-    padding: 16px 22px;
-    border-radius: 29px;
+    /* As wide as the active tab needs, between these. */
+    min-width: 400px;
+    max-width: 560px;
+    spacing: 12px;
 }
 
+.np-tabbar {
+    spacing: 6px;
+}
+
+.button.np-tab {
+    padding: 6px 4px;
+}
+
+.np-tab-box {
+    spacing: 6px;
+}
+
+.np-tab-box StIcon {
+    icon-size: 16px;
+}
+
+.np-tab-content {
+    min-height: 130px;
+}
+
+.np-secondary {
+    font-size: 0.9em;
+}
+
+.np-heading {
+    font-weight: bold;
+}
+
+.np-numeric {
+    font-feature-settings: "tnum";
+}
+
+.np-placeholder {
+    spacing: 9px;
+    font-weight: bold;
+}
+
+.np-placeholder StIcon {
+    icon-size: 48px;
+}
+
+.np-list {
+    max-height: 190px;
+}
+
+.button.np-row {
+    padding: 6px 9px;
+    font-weight: normal;
+}
+
+/* Media tab */
 .np-header {
-    spacing: 16px;
+    spacing: 12px;
 }
 
-.np-seek-row {
-    margin-top: 8px;
+.np-cover StIcon {
+    icon-size: 28px;
 }
 
-.np-open, .np-seek-row {
-    border-radius: 14px;
-    border: 2px solid transparent;
+.np-open {
+    border-radius: 8px;
 }
 
-.np-open:hover {
+.np-open:hover, .np-open:focus {
     box-shadow: 0 0 0 2px -st-accent-color;
 }
 
 .np-title {
-    font-size: 1.2em;
     font-weight: bold;
-    max-height: 2.7em;
 }
 
 .np-artist {
-    margin-top: 3px;
+    font-size: 0.9em;
 }
 
-.np-album {
-    margin-top: 2px;
-    font-size: 0.93em;
+.button.np-source {
+    padding: 3px 12px;
+    max-width: 90px;
+}
+
+.np-seek-row {
+    margin-top: 6px;
+    border-radius: 8px;
+}
+
+.np-seek-row:focus {
+    box-shadow: inset 0 0 0 2px -st-accent-color;
 }
 
 .slider.np-seek {
-    min-height: 26px;
-    -slider-handle-radius: 7px;
+    min-height: 22px;
 }
 
 .slider.np-seek.np-readonly {
@@ -121,121 +171,140 @@
 }
 
 .np-times {
-    min-height: 22px;
-    font-size: 0.84em;
+    font-size: 0.8em;
     font-feature-settings: "tnum";
 }
 
 .np-controls {
-    spacing: 18px;
-    margin-top: 2px;
+    spacing: 6px;
 }
 
-.np-mode {
-    width: 40px;
-    height: 40px;
+/* Utilities tab */
+.np-utilities-view {
+    /* The most there is, so that it does not move with what the clipboard lists. */
+    min-width: 560px;
+    spacing: 9px;
 }
 
-.icon-button.np-control {
-    padding: 0;
-    width: 36px;
-    height: 36px;
+.np-cards {
+    spacing: 9px;
 }
 
-.np-content .np-button {
-    border: 2px solid transparent;
-    background-color: transparent;
-    color: inherit;
-}
-
-.np-dark .np-control:checked {
-    background-color: rgba(255, 255, 255, 0.14);
-}
-
-.np-light .np-control:checked {
-    background-color: rgba(0, 0, 0, 0.14);
-}
-
-.np-dark .np-button:hover {
-    background-color: rgba(255, 255, 255, 0.1);
-}
-
-.np-light .np-button:hover {
-    background-color: rgba(0, 0, 0, 0.1);
-}
-
-.np-dark .np-control:checked {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
-}
-
-.np-light .np-control:checked {
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
-}
-
-.np-source {
-    min-height: 20px;
-    /* Reserve the same space for an hours-long timestamp on either side. */
-    margin: 0 6em;
-    padding: 0 6px;
+.np-card {
+    padding: 12px;
+    spacing: 9px;
     border-radius: 12px;
+    background-color: rgba(128, 128, 128, 0.14);
 }
 
-.np-source-label {
-    spacing: 4px;
+.np-card-row {
+    spacing: 6px;
 }
 
-.np-source-name {
-    spacing: 8px;
+.np-big {
+    font-size: 2em;
+    font-weight: 300;
+    font-feature-settings: "tnum";
 }
 
-.np-sources {
-    margin-top: 4px;
-    max-height: 240px;
-    -st-vfade-offset: 18px;
+.np-weather {
+    spacing: 15px;
 }
 
-.np-choice {
-    padding: 6px 10px;
-    border-radius: 14px;
+.np-weather-icon {
+    icon-size: 56px;
 }
 
-.np-source-track {
+.np-empty {
+    padding: 15px 0 18px;
+}
+
+.button.np-chip {
+    padding: 3px 12px;
+    border-radius: 999px;
     font-size: 0.9em;
 }
 
-.icon-button.np-toggle {
-    width: 48px;
-    height: 48px;
+.icon-button.np-small {
+    padding: 6px;
 }
 
-.np-control StIcon {
+/* The theme gives these the colour of the popup, which a card does not have. */
+.np-card .button, .np-card .icon-button.flat {
+    background-color: transparent;
+}
+
+.np-card .button.np-chip {
+    background-color: rgba(128, 128, 128, 0.18);
+}
+
+.np-card .button:hover, .np-card .icon-button.flat:hover,
+.np-card .button:focus, .np-card .icon-button.flat:focus {
+    background-color: rgba(128, 128, 128, 0.3);
+}
+
+.np-card .button.np-chip:checked {
+    color: -st-accent-fg-color;
+    background-color: -st-accent-color;
+}
+
+.np-row-line {
+    spacing: 9px;
+}
+
+.np-row-icon {
     icon-size: 16px;
 }
 
-.np-toggle StIcon {
-    icon-size: 24px;
-}
-
-.np-light .np-button:focus, .np-light .np-open:focus, .np-light .np-seek-row:focus {
-    border-color: rgba(0, 0, 0, 0.8);
-}
-
-.np-dark .np-button:focus, .np-dark .np-open:focus, .np-dark .np-seek-row:focus {
-    border-color: rgba(255, 255, 255, 0.8);
-}
-
-.np-content .np-toggle:hover {
-    box-shadow: 0 0 0 4px rgba(128, 128, 128, 0.35);
-}
-
-.np-content .np-toggle:focus {
-    box-shadow: 0 0 0 3px -st-accent-color;
-}
-
-.np-thumb StIcon {
-    icon-size: 13px;
-}
-
-.np-cover StIcon {
+.np-row-thumbnail {
     icon-size: 40px;
+}
+
+/* Monitor tab */
+.np-monitor-view {
+    spacing: 12px;
+}
+
+.np-monitor-row {
+    spacing: 6px;
+}
+
+.slider.np-level {
+    height: 6px;
+    -barlevel-height: 6px;
+}
+
+/* AI tab */
+.np-ai-view {
+    min-width: 480px;
+    spacing: 9px;
+}
+
+.np-ai-logo {
+    icon-size: 32px;
+}
+
+.button.np-provider-chip {
+    padding: 3px 9px;
+}
+
+.slider.np-level.np-nearly-used {
+    -barlevel-active-background-color: #e62d42;
+}
+
+.np-ai-line {
+    spacing: 12px;
+}
+
+.np-ai-icon {
+    icon-size: 20px;
+}
+
+.np-ai-waiting {
+    color: -st-accent-color;
+}
+
+.np-ai-nudge {
+    spacing: 6px;
+    padding: 3px 9px 6px;
 }

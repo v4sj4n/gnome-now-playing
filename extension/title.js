@@ -17,7 +17,7 @@ function float(number) {
 // One line of text. When it is too long for its max-width it fades out at the cut end, and
 // scrolls round to its start again.
 export const Title = GObject.registerClass(
-class NowPlayingTitle extends St.Widget {
+class NotchbarTitle extends St.Widget {
     _init(params) {
         super._init({clip_to_allocation: true, ...params});
         this._labels = [new St.Label(), new St.Label()];

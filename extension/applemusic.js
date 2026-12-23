@@ -67,7 +67,7 @@ function checkStatus(message) {
 export class AppleMusic {
     constructor() {
         this._session = new Soup.Session({timeout: 20, user_agent: 'Mozilla/5.0'});
-        this._dir = Gio.File.new_build_filenamev([GLib.get_user_cache_dir(), 'now-playing', 'motion']);
+        this._dir = Gio.File.new_build_filenamev([GLib.get_user_cache_dir(), 'notchbar', 'motion']);
         this._misses = new Set();
         this._token = null;
         this._prune().catch(logError);
