@@ -67,28 +67,16 @@
     margin-top: 4px;
 }
 
-/* The size and corners of Quick Settings; solid black Dynamic Island surface. */
-.popup-menu-content.np-panel,
-.bms-popup-background-light .popup-menu-content.np-panel,
-.bms-popup-surface-light .popup-menu-content.np-panel,
-.bms-popup-background-dark .popup-menu-content.np-panel,
-.bms-popup-surface-dark .popup-menu-content.np-panel {
+/* The size and corners of Quick Settings; the surface itself is the theme's. */
+.popup-menu-content.np-panel {
     width: 364px;
     padding: 0;
-    border: none !important;
     border-radius: 36px;
-    background: transparent !important;
-    background-color: transparent !important;
-    box-shadow: none !important;
 }
 
 .np-content {
     padding: 18px;
     border-radius: 35px;
-    background-color: #000000;
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
 }
 
 .np-header {
@@ -159,11 +147,11 @@
     color: inherit;
 }
 
-.np-dark .np-control:checked, .np-dark .np-connect {
+.np-dark .np-control:checked {
     background-color: rgba(255, 255, 255, 0.14);
 }
 
-.np-light .np-control:checked, .np-light .np-connect {
+.np-light .np-control:checked {
     background-color: rgba(0, 0, 0, 0.14);
 }
 
@@ -193,12 +181,6 @@
 
 .np-source-label {
     spacing: 4px;
-}
-
-.np-connect {
-    margin-top: 10px;
-    padding: 6px 10px;
-    border-radius: 20px;
 }
 
 .np-source-name {

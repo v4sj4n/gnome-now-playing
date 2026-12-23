@@ -11,7 +11,7 @@ const WINDOW = 1024;
 const LOWEST = 50;
 const HIGHEST = 10000;
 const RETRY_SECONDS = 1;
-// Kopuz says it plays before its stream is open; a player whose stream has another name never matches.
+// A player whose stream has another name never matches.
 const MAX_MISSES = 2;
 
 // The gain follows the loudest band: up in 0.12 s, down 20 dB over 4 s, so a quiet track still

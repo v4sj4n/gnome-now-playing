@@ -40,7 +40,7 @@ export default class NowPlaying extends Extension {
         row.add_child(this.visualizer.actor);
         this.button.add_child(row);
         this.hint = new Hint(this.settings, this.button, this.gap);
-        this.panel = new Panel(this.button.menu, this.players, this.artwork, () => this.openPreferences());
+        this.panel = new Panel(this.button.menu, this.players, this.artwork);
         this.button.menu.actor.set_pivot_point(0.5, 0);
 
         const origToggle = this.button.menu.toggle.bind(this.button.menu);

@@ -200,10 +200,9 @@ class Sources {
 }
 
 export class Panel {
-    constructor(menu, players, artwork, openPreferences) {
+    constructor(menu, players, artwork) {
         this._menu = menu;
         this._players = players;
-        this._openPreferences = openPreferences;
         menu.actor.add_style_class_name('np-boxpointer');
         menu.actor.reactive = true;
         menu.actor.track_hover = true;
@@ -216,7 +215,6 @@ export class Panel {
         menu.box.add_child(box);
         box.connect('destroy', () => {
             this._stopTimer();
-            this._authorizing = null;
         });
         const header = new St.BoxLayout({style_class: 'np-header'});
         box.add_child(header);
@@ -239,8 +237,6 @@ export class Panel {
         this._labels.add_child(this.title);
         this._labels.add_child(this.artist);
         this._labels.add_child(this.album);
-        this.like = button('Like', () => players.current?.toggleLike());
-        header.add_child(this.like);
 
         this.slider = new Slider(0);
         this.slider.add_style_class_name('np-seek');
@@ -296,8 +292,6 @@ export class Panel {
         controls.add_child(this.next);
         controls.add_child(new St.Bin({style_class: 'np-mode', child: this.repeat}));
         box.add_child(controls);
-        this.connect = button('Connect to Cider', () => this._authorize().catch(logError), 'np-connect', new St.Label());
-        box.add_child(this.connect);
         box.add_child(this.sources.list);
         menu.box.connect('style-changed', () => this._colors(artwork));
         menu.box.connect('notify::mapped', () => {
@@ -320,46 +314,24 @@ export class Panel {
     _colors(artwork) {
         if (!this._menu.box.mapped)
             return;
-        const fg = [255, 255, 255];
-        this._box.style = null;
-        this._box.style_class = 'np-content np-dark';
-        // Adwaita draws the unfilled star at 35% opacity.
-        this.like.child.style = `icon-shadow: 0 0 0 rgba(${fg},0.45);`;
+        const node = this._menu.box.get_theme_node();
+        const {red, green, blue} = node.get_foreground_color();
+        const fg = [red, green, blue];
+        const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
+        const paper = light ? 255 : 0;
+        const glass = this._menu.box.has_style_class_name('bms-popup-liquid-glass');
+        const tint = glass ? 0.65 : light ? 0.22 : 0.4;
+        // A transparent popup can have anything behind it, including a white window.
+        this._box.style = node.get_background_color().alpha === 0
+            ? `color: rgb(${fg}); background-color: rgba(${paper},${paper},${paper},${tint});` : null;
+        this._box.style_class = `np-content ${light ? 'np-light' : 'np-dark'}`;
         const accent = artwork.accent === '#ffffff' ? fg
             : artwork.accent.slice(1).match(/../g).map(hex => parseInt(hex, 16));
-        const mix = 0.48;
+        const mix = light ? 0.27 : 0.48;
         const fill = accent.map((value, i) => Math.round(value * mix + fg[i] * (1 - mix)));
         this.slider.style = `color: rgb(${fg}); -barlevel-background-color: rgba(${fg},0.24);
             -barlevel-active-background-color: rgb(${fill});`;
-        this.toggle.style = `background-color: rgb(${fg}); color: rgb(0,0,0);`;
-    }
-
-    async _authorize() {
-        const player = this._players.current;
-        const service = player?.service;
-        if (!service?.locked || this._authorizing)
-            return;
-        this._authorizing = service;
-        this._syncConnect(player);
-        try {
-            // An open panel would take the first click on Cider's own dialog.
-            this._menu.close();
-            player.raise();
-            if (!await service.authorize() && this._authorizing && this._players.sources.includes(player))
-                this._openPreferences();
-        } finally {
-            if (this._authorizing) {
-                this._authorizing = null;
-                this._syncConnect(this._players.current);
-            }
-        }
-    }
-
-    _syncConnect(player) {
-        this.connect.visible = !!player?.service?.locked;
-        this.connect.child.text = this.connect.accessible_name = this._authorizing
-            ? 'Waiting for Cider…' : 'Connect to Cider';
-        this.connect.reactive = this.connect.can_focus = !this._authorizing;
+        this.toggle.style = `background-color: rgb(${fg}); color: rgb(${paper},${paper},${paper});`;
     }
 
     syncSources() {
@@ -410,13 +382,10 @@ export class Panel {
         this.open.accessible_name = identity ? `Open ${identity}` : 'Open player';
         this.toggle.child.icon_name = playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         this.toggle.accessible_name = playing ? 'Pause' : 'Play';
-        const {liked, shuffle, repeat} = player;
-        mode(this.like, liked, liked ? 'Liked, remove like' : 'Not liked, like track',
-            liked ? 'starred-symbolic' : 'non-starred-symbolic');
+        const {shuffle, repeat} = player;
         mode(this.shuffle, shuffle, shuffle ? 'Shuffle on' : 'Shuffle off', 'media-playlist-shuffle-symbolic');
         mode(this.repeat, repeat && repeat !== 'None', `Repeat ${repeat === 'None' ? 'off' : repeat?.toLowerCase()}`,
             repeat === 'Track' ? 'media-playlist-repeat-song-symbolic' : 'media-playlist-repeat-symbolic');
-        this._syncConnect(player);
         sensitive(this.previous, player.canPrevious);
         sensitive(this.toggle, player.canToggle);
         sensitive(this.next, player.canNext);

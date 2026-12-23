@@ -172,7 +172,7 @@ export class Artwork extends EventEmitter {
             return;
         }
         await this._delay(LOOKUP_DELAY);
-        const path = await this._apple.motionCover({artist, album, known: player.appleAlbum}, cancellable);
+        const path = await this._apple.motionCover({artist, album}, cancellable);
         await still;
         if (!path)
             return;

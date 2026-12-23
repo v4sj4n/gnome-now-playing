@@ -4,9 +4,6 @@ import Shell from 'gi://Shell';
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Cider} from './cider.js';
-import {Kopuz} from './kopuz.js';
-
 const PREFIX = 'org.mpris.MediaPlayer2.';
 const PATH = '/org/mpris/MediaPlayer2';
 
@@ -56,7 +53,6 @@ class Player extends EventEmitter {
         this.length = 0;
         this._position = 0;
         this._positionAt = 0;
-        this.service = null;
         this._cancellable = new Gio.Cancellable();
         // Without a callback a proxy loads synchronously, and a player that hangs would hang the shell.
         this._app = new AppProxy(Gio.DBus.session, busName, PATH, () => this._ready(), this._cancellable);
@@ -73,17 +69,10 @@ class Player extends EventEmitter {
             this.emit('changed');
         });
         this._update();
-        const App = [Kopuz, Cider].find(service => service.serves(this));
-        if (App) {
-            this.service = new App(this);
-            this.service.connect('changed', () => this.emit('changed'));
-            this.service.refresh();
-        }
     }
 
     destroy() {
         this._cancellable.cancel();
-        this.service?.destroy();
         if (this._changedId) {
             this._proxy.disconnect(this._changedId);
             this._proxy.disconnectSignal(this._seekedId);
@@ -98,42 +87,17 @@ class Player extends EventEmitter {
     get app() {
         const entry = this._app.DesktopEntry;
         const system = Shell.AppSystem.get_default();
-        // Kopuz gives its window class there.
         return (entry && (system.lookup_app(`${entry}.desktop`) ?? system.lookup_startup_wmclass(entry))) ||
             Shell.WindowTracker.get_default().get_app_from_pid(this.pid);
     }
 
-    /** Everything the player goes by, to tell its app from. */
-    get names() {
-        return [this.busName.slice(PREFIX.length), this._app.DesktopEntry, this._app.Identity, this.app?.get_id()]
-            .filter(Boolean);
-    }
-
-    /** Whether the track is a favourite, null when the app cannot say. */
-    get liked() {
-        const liked = this.service?.state?.liked ?? null;
-        return liked && this._inStep;
-    }
-
-    /** Whether the app's own state is about the track on show, and not still the one before. */
-    get _inStep() {
-        return this.service?.state?.title === this.title;
-    }
-
     /** null when the player has no shuffle, and so is `repeat`, else 'None', 'Playlist' or 'Track'. */
     get shuffle() {
-        const own = this.service?.state;
-        return (own ? own.shuffle : this._proxy.Shuffle) ?? null;
+        return this._proxy.Shuffle ?? null;
     }
 
     get repeat() {
-        const own = this.service?.state;
-        return (own ? own.repeat : this._proxy.LoopStatus) ?? null;
-    }
-
-    /** The album's {id, storefront} at Apple Music, when the app knows it. */
-    get appleAlbum() {
-        return this._inStep ? this.service.state.appleAlbum ?? null : null;
+        return this._proxy.LoopStatus ?? null;
     }
 
     get canNext() {
@@ -171,23 +135,12 @@ class Player extends EventEmitter {
         this._proxy.PreviousAsync().catch(logError);
     }
 
-    toggleLike() {
-        if (this._inStep)
-            this.service.toggleLike();
-    }
-
     toggleShuffle() {
-        if (this.service?.state)
-            this.service.toggleShuffle();
-        else
-            this._proxy.Shuffle = !this._proxy.Shuffle;
+        this._proxy.Shuffle = !this._proxy.Shuffle;
     }
 
     cycleRepeat() {
-        if (this.service?.state)
-            this.service.cycleRepeat();
-        else
-            this._proxy.LoopStatus = NEXT_REPEAT[this._proxy.LoopStatus] ?? 'None';
+        this._proxy.LoopStatus = NEXT_REPEAT[this._proxy.LoopStatus] ?? 'None';
     }
 
     seek(seconds) {
@@ -255,7 +208,6 @@ class Player extends EventEmitter {
         this._trackId = string(metadata['mpris:trackid']);
         this.emit('changed');
         this.refreshPosition();
-        this.service?.refresh();
     }
 }
 

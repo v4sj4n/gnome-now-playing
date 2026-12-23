@@ -39,35 +39,23 @@ the cover as well, so every album looks a little different.
 
 - A title too long for the bar scrolls by, so you can read all of it.
 - Seek, skip, shuffle and repeat without leaving what you're doing.
-- Like the song you're hearing, straight into your library.
+- Hover over the top-bar island to auto-expand the player panel.
 - Click the cover to jump to the app that plays it.
 - Tab, arrows and Enter reach every control.
 
 ## Around the notch
 
 On a MacBook running [Aurora Silicon](https://aurorasilicon.org), the song wraps around the notch: cover on the left,
-spectrum on the right. Hover over it and the title slides out from under the bar. The date and time move over to make
-room, and come back when the music stops. This needs Aurora Top Bar, which Aurora ships, and happens by itself.
+spectrum on the right, in a pure black Dynamic Island pill and popup. Hover over it to auto-expand the panel, or turn
+off **Auto-expand on hover** to show the title under the bar instead. You can also move the system date and clock to the
+left side of the top bar (**Move date to the left**) and hide the workspace dots (**Hide Activities button**).
 
 Rather have the song look the same on every screen? Turn off **Wrap around the notch** in the preferences. **Show the song
 title** is there too, for a bar with only the cover and the spectrum.
 
 ## Works with your player
 
-Spotify, Firefox, Celluloid, and anything else that shows up in GNOME's own media controls works right away. Two apps get
-a direct line, which adds likes and keeps shuffle and repeat in step with the app:
-
-- [**Kopuz**](https://github.com/Kopuz-org/kopuz) connects by itself as soon as it's running.
-- [**Cider**](https://cider.sh) asks you once. Turn on its API under Settings, Connectivity, press **Connect to Cider** in
-  the panel, and approve it in Cider.
-
-<details>
-<summary>Connecting a Cider from before version 4</summary>
-<br>
-
-Create a token in Cider under Settings, Connectivity, Manage External Application Access, and paste it in the preferences
-of Now Playing. It is kept in your keyring.
-</details>
+Spotify, Firefox, Celluloid, and anything else that shows up in GNOME's own media controls works right away over MPRIS.
 
 ## Install
 
@@ -97,7 +85,7 @@ make install DESTDIR="$pkgdir" PREFIX=/usr    # into a package
 make check                                    # the tests, with gjs
 ```
 
-It runs on `libsoup3`, `libsecret` and `glycin` (`glycin-libs` on Fedora) with their GObject introspection data, next to the tools
+It runs on `libsoup3` and `glycin` (`glycin-libs` on Fedora) with their GObject introspection data, next to the tools
 above.
 </details>
 

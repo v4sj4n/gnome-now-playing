@@ -26,7 +26,6 @@ extension/schemas/gschemas.compiled: $(filter %.xml,$(SCHEMAS))
 	glib-compile-schemas --strict extension/schemas
 
 check:
-	gjs -m tests/grpc.js
 	gjs -m tests/applemusic.js
 
 .PHONY: install install-user zip check
