@@ -7,8 +7,27 @@ import {BANDS} from './spectrum.js';
 export class Visualizer {
     constructor(spectrum) {
         this._spectrum = spectrum;
-        this.actor = new St.DrawingArea({style_class: 'np-wave', y_align: Clutter.ActorAlign.CENTER});
-        this.actor.connect('repaint', () => this._paint());
+        this._actors = [];
+        this.actor = this.addActor('np-wave');
+    }
+
+    /** Another place that shows the same bars, at the size its style class gives. */
+    addActor(styleClass) {
+        const actor = new St.DrawingArea({style_class: styleClass, y_align: Clutter.ActorAlign.CENTER});
+        actor.connect('repaint', () => this._paint(actor));
+        actor.connect('destroy', () => (this._actors = this._actors.filter(other => other !== actor)));
+        this._actors.push(actor);
+        return actor;
+    }
+
+    set accent(accent) {
+        for (const actor of this._actors)
+            actor.style = `-np-accent: ${accent};`;
+    }
+
+    _repaint() {
+        for (const actor of this._actors)
+            actor.queue_repaint();
     }
 
     sync(playing, animate) {
@@ -16,7 +35,7 @@ export class Visualizer {
         if (!animate) {
             this.stop();
             this._spectrum.levels.fill(0);
-            this.actor.queue_repaint();
+            this._repaint();
         } else if (playing && !this._tick) {
             let last = GLib.get_monotonic_time();
             this._tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => {
@@ -24,7 +43,7 @@ export class Visualizer {
                 const moving = this._spectrum.step((now - last) / 1e6);
                 last = now;
                 if (moving)
-                    this.actor.queue_repaint();
+                    this._repaint();
                 if (moving || this._playing)
                     return GLib.SOURCE_CONTINUE;
                 this._tick = 0;
@@ -39,11 +58,11 @@ export class Visualizer {
         this._tick = 0;
     }
 
-    _paint() {
-        const cr = this.actor.get_context();
-        const [width, height] = this.actor.get_surface_size();
+    _paint(actor) {
+        const cr = actor.get_context();
+        const [width, height] = actor.get_surface_size();
         const diameter = width / (2 * BANDS - 1);
-        const node = this.actor.get_theme_node();
+        const node = actor.get_theme_node();
         const fg = node.get_foreground_color();
         const accent = node.get_color('-np-accent');
         // The cover accent is tuned for a black bar. Follow the bar's text on a light one.

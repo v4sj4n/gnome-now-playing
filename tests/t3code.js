@@ -1,6 +1,6 @@
 import System from 'system';
 import {
-    formatReset, formatTokens, parseProvider, parseT3Rows, providerLogo, sumUsage, t3Query,
+    formatReset, formatTokens, parseProvider, parseT3Rows, providerIconName, providerLogo, sumUsage, t3Query,
 } from '../extension/services/t3code.js';
 
 let failures = 0;
@@ -48,8 +48,14 @@ test('the TTL in the query is always a number', () =>
 test('logos follow the provider, not T3 Code', () => {
     equal(providerLogo('claudeAgent'), 'claude');
     equal(providerLogo('acpRegistry_mistral_vibe'), 'mistral');
+    equal(providerLogo('githubCopilot'), 'copilot');
     equal(providerLogo(null), 't3code');
     equal(parse({instance: 'antigravity'})[0].provider, 'antigravity');
+    equal(providerIconName('antigravity'), 'antigravity.svg');
+    equal(providerIconName('gemini'), 'gemini.svg');
+    equal(providerIconName('openai'), 'codex.svg');
+    equal(providerIconName('mistral'), 'mistral.svg');
+    equal(providerIconName('custom'), 'agent-symbolic.svg');
 });
 test('only providers in use are listed, with their limits', () => {
     const file = {
@@ -58,10 +64,16 @@ test('only providers in use are listed, with their limits', () => {
     };
     const provider = parseProvider(JSON.stringify(file));
     equal(provider.usageName, 'claude');
+    equal(provider.provider, 'claude');
     equal(provider.limits[0].usedPercent, 100);
     equal(provider.limits[0].resetsAtMs, Date.UTC(2026, 0, 1));
     equal(parseProvider(JSON.stringify({...file, enabled: false})), null);
     equal(parseProvider(JSON.stringify({...file, usageLimits: undefined})).limits.length, 0);
+    const mistral = parseProvider(JSON.stringify({
+        instanceId: 'acpRegistry_mistral_vibe', driver: 'acpRegistry', displayName: 'Mistral Vibe',
+        enabled: true, installed: true,
+    }));
+    equal(mistral.provider, 'mistral');
 });
 test('usage is summed for one provider, today and in all', () => {
     const bucket = (day, provider) => ({day, provider, costUsd: 1, sessions: 2, totals: {outputTokens: 10}});

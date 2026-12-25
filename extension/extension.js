@@ -8,21 +8,30 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {Artwork} from './artwork.js';
+import {DeviceGreeting} from './deviceGreeting.js';
+import {Flight} from './flight.js';
 import {Hint} from './hint.js';
 import {Notch} from './notch.js';
 import {Cover, Panel} from './panel.js';
 import {Players} from './players.js';
+import {ShelfDrop} from './shelfDrop.js';
 import {Spectrum} from './spectrum.js';
 import {Title} from './title.js';
 import {Visualizer} from './visualizer.js';
 import {WeatherIndicator} from './weatherIndicator.js';
 import {AgentAggregator} from './services/agentAggregator.js';
 import {ClipboardStore} from './services/clipboardStore.js';
+import {BluetoothDevices} from './services/bluetoothDevices.js';
+import {JoyCons} from './services/joycons.js';
+import {PolyDrop} from './services/polydrop.js';
 import {ProviderStats} from './services/providerStats.js';
 import {PomodoroTimer} from './services/pomodoroTimer.js';
+import {ShelfStore} from './services/shelfStore.js';
 import {SysStatsService} from './services/sysStatsService.js';
 import {WeatherService} from './services/weatherService.js';
 import {formatElapsedMinutes, getDotBadges, rankPriority} from './services/pillPriority.js';
+import {transferStatus} from './services/shelfRules.js';
+import {providerIconName} from './services/t3code.js';
 
 const HOVER_OPEN_DELAY_MS = 80;
 const HOVER_CHECK_INTERVAL_MS = 100;
@@ -56,6 +65,9 @@ export default class Notchbar extends Extension {
         this.sysStats = new SysStatsService();
         this.aggregator = new AgentAggregator(this.settings);
         this.providers = new ProviderStats();
+        this.shelf = new ShelfStore();
+        this.polydrop = new PolyDrop();
+        this._providerIcons = new Map();
         this._priority = 'idle';
         this._dotColors = [];
         this.button = new PanelMenu.Button(0.5, 'Notchbar');
@@ -68,7 +80,7 @@ export default class Notchbar extends Extension {
         // The left wing swaps between the cover, the AI agent icon and the timer
         // icon; only the one matching the current priority is visible.
         this.aiIcon = new St.Icon({
-            gicon: new Gio.FileIcon({file: this.dir.get_child('icons').get_child('agent-symbolic.svg')}),
+            gicon: this._providerIcon('custom'),
             style_class: 'np-pill-icon',
             icon_size: 20,
             y_align: Clutter.ActorAlign.CENTER,
@@ -116,8 +128,16 @@ export default class Notchbar extends Extension {
             sysStats: this.sysStats,
             aggregator: this.aggregator,
             providers: this.providers,
-            agentIcon: this.aiIcon.gicon,
+            shelf: this.shelf,
+            polydrop: this.polydrop,
+            providerIcon: provider => this._providerIcon(provider),
         });
+
+        this.flight = new Flight([this.lead, this.tail]);
+        this.greeting = new DeviceGreeting(this.button, this.gap);
+        this._syncJoycons();
+        this._syncBluetooth();
+        this.shelfDrop = new ShelfDrop(this.button, uris => this._onFilesDropped(uris).catch(logError));
 
         const origToggle = this.button.menu.toggle.bind(this.button.menu);
         this.button.menu.toggle = () => {
@@ -127,28 +147,44 @@ export default class Notchbar extends Extension {
             origToggle();
         };
 
-        this.players.connect('changed', () => this._update());
-        this.players.connect('sources', () => this.panel.syncSources());
-        this.players.connect('position', () => this.panel.updateTime());
-        this.artwork.connect('changed', () => this._updateCover());
-        this.pomodoro.connect('tick', () => this._updatePill());
-        this.pomodoro.connect('state-changed', () => this._updatePill());
-        this.aggregator.connect('changed', () => this._updatePill());
-        this.button.menu.connect('open-state-changed', (_menu, open) => {
+        this.players.connectObject(
+            'changed', () => this._update(),
+            'sources', () => this.panel.syncSources(),
+            'position', () => this.panel.updateTime(),
+            this);
+        this.artwork.connectObject('changed', () => this._updateCover(), this);
+        this.pomodoro.connectObject(
+            'tick', () => this._updatePill(),
+            'state-changed', () => this._updatePill(),
+            this);
+        this.aggregator.connectObject('changed', () => this._updatePill(), this);
+        this.shelf.connectObject('changed', () => this._updatePill(), this);
+        this.polydrop.connectObject('finished', (_polydrop, transfer) =>
+            Main.notify(`PolyDrop: ${transfer.device}`, transferStatus(transfer)), this);
+        this.button.menu.connectObject('open-state-changed', (_menu, open) => {
             if (open && PRIORITY_TABS[this._priority])
                 this.panel.setTab(PRIORITY_TABS[this._priority]);
             this._syncHoverWatch(open);
             this._syncMotion();
             this.panel.sync();
             this.panel.syncSources();
-        });
-        this.button.connect('notify::hover', () => this._onButtonHover());
-        this.button.connect('notify::mapped', () => this._syncMotion());
-        this.button.connect('destroy', () => this._dispose());
-        this.gap.connect('notify::visible', () => this._syncTitle());
+            this._fly(open);
+        }, this);
+        this.button.connectObject(
+            'notify::hover', () => this._onButtonHover(),
+            'notify::mapped', () => this._syncMotion(),
+            this);
+        this.gap.connectObject('notify::visible', () => {
+            if (!this.gap.visible)
+                this.flight.reset();
+            this._syncTitle();
+        }, this);
         this.settings.connectObject(
             'changed::show-title', () => this._syncTitle(),
             'changed::hover-expand', () => this._onHoverSettingChanged(),
+            'changed::pill-priority', () => this._updatePill(),
+            'changed::joycon-greeting', () => this._syncJoycons(),
+            'changed::device-greeting', () => this._syncBluetooth(),
             this);
         global.display.connectObject('in-fullscreen-changed', () => this._syncMotion(), this);
         Main.layoutManager.connectObject('monitors-changed', () => this._syncMotion(), this);
@@ -177,6 +213,52 @@ export default class Notchbar extends Extension {
         this.panel.sync();
     }
 
+    _syncJoycons() {
+        if (this.settings.get_boolean('joycon-greeting') === !!this.joycons)
+            return;
+        if (this.joycons) {
+            this.joycons.destroy();
+            this.joycons = null;
+            return;
+        }
+        this.joycons = new JoyCons();
+        this.joycons.connect('connected', (_joycons, _arrived, connected) =>
+            this.greeting.greet({
+                id: 'joycon',
+                name: connected.length > 1 ? 'Joy-Cons' : 'Joy-Con',
+                layers: connected.map(side => ({
+                    name: side,
+                    file: this.dir.get_child('icons').get_child(`joycon-${side}.png`),
+                    size: 154,
+                    width: 55,
+                    height: 154,
+                    shadow: true,
+                    shine: true,
+                })),
+            }));
+    }
+
+    _syncBluetooth() {
+        if (this.settings.get_boolean('device-greeting') === !!this.bluetooth)
+            return;
+        if (this.bluetooth) {
+            this.bluetooth.destroy();
+            this.bluetooth = null;
+            return;
+        }
+        this.bluetooth = new BluetoothDevices(this.settings);
+        this.bluetooth.connect('connected', (_bluetooth, device) => this.greeting.greet(device));
+    }
+
+    // Shows what has just been dropped, on whichever tab the panel would have opened.
+    async _onFilesDropped(uris) {
+        await this.shelf.add(uris);
+        if (!this.button)
+            return;
+        this.button.menu.open(PopupAnimation.FULL);
+        this.panel.setTab('shelf');
+    }
+
     // Renders the collapsed pill for whichever task wins the priority ranking:
     // AI waiting/working (agent icon + elapsed minutes + dot badges), media
     // (cover + visualizer), pomodoro (timer icon + remaining time), or idle (the hub icon).
@@ -193,6 +275,7 @@ export default class Notchbar extends Extension {
             aiWorking: !!working,
             mediaPlaying,
             pomodoroRunning,
+            mode: this.settings.get_string('pill-priority'),
         });
         // A paused track keeps the button, or there would be no way to resume it.
         if (priority === 'idle' && player?.title)
@@ -209,15 +292,16 @@ export default class Notchbar extends Extension {
         this.aiIcon.visible = ai;
         this.statusIcon.visible = pomodoro || idle;
         this.statusIcon.icon_name = idle ? IDLE_ICON : POMODORO_ICON;
-        if (ai)
 
         // Right wing: the visualizer for media, a text label otherwise.
         this.visualizer.actor.visible = media;
         this.pillLabel.visible = ai || pomodoro;
-        if (ai)
+        if (ai) {
+            this.aiIcon.gicon = this._providerIcon(aiSession.provider);
             this.pillLabel.text = formatElapsedMinutes(aiSession.startedAtMs);
-        else if (pomodoro)
+        } else if (pomodoro) {
             this.pillLabel.text = clock(this.pomodoro.remainingSeconds);
+        }
 
         if (ai) {
             this.title.text = this.hint.text = aiSession.title;
@@ -234,7 +318,13 @@ export default class Notchbar extends Extension {
         }
 
         // Dot badges for the active tasks that did not win the pill.
-        this._syncDots(getDotBadges({mediaPlaying, pomodoroRunning, primaryPriority: priority}));
+        this._syncDots(getDotBadges({
+            aiActive: !!aiSession,
+            mediaPlaying,
+            pomodoroRunning,
+            shelfFilled: this.shelf.items.length > 0,
+            primaryPriority: priority,
+        }));
 
         this._syncTitle();
         this.notch.sync();
@@ -258,24 +348,50 @@ export default class Notchbar extends Extension {
         }
     }
 
+    _providerIcon(provider) {
+        const name = providerIconName(provider);
+        let icon = this._providerIcons.get(name);
+        if (!icon) {
+            icon = new Gio.FileIcon({file: this.dir.get_child('icons').get_child(name)});
+            this._providerIcons.set(name, icon);
+        }
+        return icon;
+    }
+
     _updateCover() {
         this.cover.sync(this.artwork);
-        this.visualizer.actor.style = `-np-accent: ${this.artwork.accent};`;
+        this.visualizer.accent = this.artwork.accent;
         this.panel.updateCover(this.artwork);
     }
 
     // Only a button around the notch has the gap, and there the hint shows the title.
     _syncTitle() {
-        // Around the notch an idle button is only a black bar that continues it.
-        const idle = this._priority === 'idle';
-        if (idle)
+        // Around the notch the button is a black bar that continues it, and nothing else while idle.
+        if (this._priority === 'idle')
             this.statusIcon.visible = !this.gap.visible;
-        if (idle && this.gap.visible)
-            this.button.add_style_class_name('np-idle');
-        else
-            this.button.remove_style_class_name('np-idle');
+        const change = this.gap.visible ? 'add_style_class_name' : 'remove_style_class_name';
+        this.button[change]('np-wrapped');
+        this.button.menu.actor[change]('np-below-notch');
         this.title.visible = !this.gap.visible && this.settings.get_boolean('show-title');
         this._syncMotion();
+    }
+
+    // Around the notch, both wings move into the popup as it opens, and come back as it closes.
+    _fly(open) {
+        if (!this.gap.visible)
+            return;
+        const flights = [];
+        const tab = PRIORITY_TABS[this._priority];
+        if (tab) {
+            const [lead, tail] = this.panel.landings(tab);
+            const shown = wing => wing.find(actor => actor.visible);
+            flights.push({from: shown([this.cover.actor, this.aiIcon, this.statusIcon]), ...lead});
+            flights.push({from: shown([this.visualizer.actor, this.pillLabel]), ...tail});
+        }
+        if (this.dots.visible)
+            flights.push({from: this.dots});
+        const settings = St.Settings.get();
+        this.flight.fly(open, flights, this.button.mapped && settings.enable_animations && !settings.reduced_motion);
     }
 
     _syncMotion() {
@@ -385,37 +501,91 @@ export default class Notchbar extends Extension {
 
     disable() {
         this._clearHoverTimers();
-        this.notch?.destroy();
-        this.notch = null;
-        this.weatherIndicator?.destroy();
-        this.weatherIndicator = null;
-        this.button?.destroy();
-    }
-
-    _dispose() {
-        this._clearHoverTimers();
         if (this._pillRefreshId) {
             GLib.source_remove(this._pillRefreshId);
             this._pillRefreshId = 0;
         }
+
+        // First, so that nothing below calls back into a half-destroyed extension.
         global.display.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         St.Settings.get().disconnectObject(this);
         this.settings.disconnectObject(this);
-        this.hint.destroy();
+        this.players.disconnectObject(this);
+        this.artwork.disconnectObject(this);
+        this.pomodoro.disconnectObject(this);
+        this.aggregator.disconnectObject(this);
+        this.shelf.disconnectObject(this);
+        this.polydrop.disconnectObject(this);
+        this.button.menu.disconnectObject(this);
+        this.button.disconnectObject(this);
+        this.gap.disconnectObject(this);
+
+        this.joycons?.destroy();
+        this.joycons = null;
+        this.bluetooth?.destroy();
+        this.bluetooth = null;
+        this.greeting.destroy();
+        this.greeting = null;
+        this.flight.destroy();
+        this.flight = null;
+        this.shelfDrop.destroy();
+        this.shelfDrop = null;
+        this.notch.destroy();
+        this.notch = null;
+        this.weatherIndicator.destroy();
+        this.weatherIndicator = null;
         this.visualizer.stop();
+        this.visualizer = null;
+
+        this.aiIcon.destroy();
+        this.aiIcon = null;
+        this.statusIcon.destroy();
+        this.statusIcon = null;
+        this.lead.destroy();
+        this.lead = null;
+        this.gap.destroy();
+        this.gap = null;
+        this.pillLabel.destroy();
+        this.pillLabel = null;
+        this.dots.destroy();
+        this.dots = null;
+        this.tail.destroy();
+        this.tail = null;
+        // Takes the panel with its menu. The views in there disconnect from the services, so
+        // those go after it.
+        this.button.destroy();
+        this.button = null;
+        this.panel = null;
+        this.cover = null;
+        this.title = null;
+        this.hint.destroy();
+        this.hint = null;
+
         this.artwork.destroy();
+        this.artwork = null;
         this.spectrum.destroy();
+        this.spectrum = null;
         this.players.destroy();
+        this.players = null;
         this.pomodoro.destroy();
+        this.pomodoro = null;
         this.weather.destroy();
+        this.weather = null;
         this.clipboard.destroy();
+        this.clipboard = null;
         this.sysStats.destroy();
+        this.sysStats = null;
         this.aggregator.destroy();
+        this.aggregator = null;
         this.providers.destroy();
-        this.button = this.title = this.cover = this.gap = this.hint = this.panel = this.visualizer = null;
-        this.aiIcon = this.statusIcon = this.lead = this.tail = this.pillLabel = this.dots = null;
-        this.artwork = this.spectrum = this.players = this.settings = null;
-        this.pomodoro = this.weather = this.clipboard = this.sysStats = this.aggregator = this.providers = null;
+        this.providers = null;
+        this.shelf.destroy();
+        this.shelf = null;
+        this.polydrop.destroy();
+        this.polydrop = null;
+        this._providerIcons.clear();
+        this._providerIcons = null;
+        this.settings = null;
     }
 }

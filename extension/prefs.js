@@ -5,6 +5,11 @@ import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
+const PRIORITY_OPTIONS = [
+    ['ai', 'AI first', 'Active AI agents take priority over playing music'],
+    ['waiting', 'AI when waiting', 'Music stays while AI works; AI surfaces when waiting for input'],
+    ['music', 'Music first', 'Playing music takes priority over AI agents'],
+];
 
 // Parse a comma-separated list of positive whole minutes.
 // Returns null when any token is invalid.
@@ -44,6 +49,8 @@ export default class NotchbarPreferences extends ExtensionPreferences {
             ['show-title', 'Show the song title', 'Around the notch, it appears below the bar when you hover over the song'],
             ['hover-expand', 'Auto-expand on hover', 'Expand the player panel when hovering over the indicator'],
             ['animated-covers', 'Animated covers', 'Sends the artist and album to Apple Music to find a moving cover. Needs ffmpeg'],
+            ['joycon-greeting', 'Joy-Con animation', 'Show Switch 2 Joy-Cons under the bar when they connect. Needs the joy2con driver'],
+            ['device-greeting', 'Bluetooth device animation', 'Show headphones, speakers and keyboards under the bar when they connect. Needs pictures of them, see the README'],
             ['weather-in-bar', 'Weather next to the time', 'Show the weather icon and temperature beside the date and time'],
             ['date-on-left', 'Move date to the left', 'Place the system date and clock on the left side of the top bar'],
             ['hide-activities', 'Hide Activities button', 'Hide the top-left workspace dots so the date and time move all the way left'],
@@ -52,6 +59,29 @@ export default class NotchbarPreferences extends ExtensionPreferences {
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             bar.add(row);
         }
+
+        const priorityKeys = PRIORITY_OPTIONS.map(([key]) => key);
+        const priorityRow = new Adw.ComboRow({
+            title: 'Bar priority',
+            model: Gtk.StringList.new(PRIORITY_OPTIONS.map(([, label]) => label)),
+        });
+        const syncPriorityRow = () => {
+            const idx = Math.max(0, priorityKeys.indexOf(settings.get_string('pill-priority')));
+            if (priorityRow.selected !== idx)
+                priorityRow.selected = idx;
+            priorityRow.subtitle = PRIORITY_OPTIONS[idx][2];
+        };
+        priorityRow.connect('notify::selected', () => {
+            const option = PRIORITY_OPTIONS[priorityRow.selected];
+            if (!option)
+                return;
+            if (settings.get_string('pill-priority') !== option[0])
+                settings.set_string('pill-priority', option[0]);
+            priorityRow.subtitle = option[2];
+        });
+        settings.connect('changed::pill-priority', syncPriorityRow);
+        syncPriorityRow();
+        bar.add(priorityRow);
 
         const makeSpinRow = (key, title, subtitle, lower, upper, pageIncrement = 10) => {
             const row = new Adw.SpinRow({

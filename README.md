@@ -1,6 +1,6 @@
 <h1 align="center">Notchbar</h1>
 
-<p align="center">Music, clipboard, system stats and AI agents, one click away in the GNOME top bar.</p>
+<p align="center">Music, clipboard, a file shelf, system stats and AI agents, one click away in the GNOME top bar.</p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/GNOME-51-3584e4?style=for-the-badge&labelColor=161616&logo=gnome&logoColor=white" alt="GNOME 51"></a>
@@ -32,9 +32,10 @@ The button shows whatever matters most right now: an agent that needs you, then 
 
 ### Media
 
-<img src="docs/preview-media.png" width="430" alt="The Media tab with a cover, a wavy seek bar and playback buttons">
+<img src="docs/preview-media.png" width="430" alt="The Media tab with a cover, a seek bar and playback buttons">
 
-- Seek, skip, shuffle and repeat without leaving what you're doing.
+- Seek, skip, shuffle and repeat without leaving what you're doing. Hills in the colours of the cover roll along the
+  seek bar while the music plays.
 - When a second app is playing, it shows up as a small button in the corner. Click it to switch.
 - Click the cover to jump to the app that plays it.
 - A title too long for the bar scrolls by, so you can read all of it.
@@ -46,6 +47,20 @@ The button shows whatever matters most right now: an agent that needs you, then 
 - A Pomodoro timer with quick presets, 25, 5 and 15 minutes by default.
 - The current weather for your GNOME Weather location, also beside the date in the top bar.
 - The last 20 texts and 10 images you copied, filtered by text, links or images. Click one to copy it again.
+
+### Shelf
+
+Drag files from any app onto the button and drop them in the zone that opens under it. They wait on the shelf while you
+switch windows or workspaces, and a green dot shows that something is there. Then take all of them, or the ones you select:
+
+- **Copy** them, to paste in a file manager or an app.
+- **Move** them to a folder. A file that is already there is never overwritten.
+- **Share** them with a nearby phone, tablet or computer through [PolyDrop](https://github.com/v4sj4n/PolyDrop), when it
+  is running or installed.
+
+The shelf only remembers where the files are: they stay in their place until you move them, and clearing the shelf deletes
+nothing. The list is gone when you log out. While you drag, the pointer can say that dropping is not possible, because the
+app does not know about the shelf; it works anyway.
 
 ### Monitor
 
@@ -91,10 +106,54 @@ Apple Music has looping video covers for a lot of albums. Turn on **Animated cov
 finds the one for your album and plays it, in the panel and in the top bar, whichever app the music comes from. The colour
 of the spectrum comes from the cover as well, so every album looks a little different.
 
+## Joy-Cons
+
+Connect a Switch 2 Joy-Con over Bluetooth with the [joy2con](https://github.com/jacc/joy2con) driver, and a card under the
+bar presents it. When both are connected, they dock into one controller. Click the card to dismiss it, or turn off
+**Joy-Con animation** in the preferences.
+
+## Bluetooth devices
+
+Headphones, speakers, keyboards and other Bluetooth devices get the same card when they connect, and earbuds come out of
+their case. Only devices that you have pictures of are shown. Notchbar comes with none, because they belong to the makers.
+Each device has a folder in `~/.local/share/notchbar/devices`, which works as soon as it is there:
+
+```
+my-earbuds/device.json
+my-earbuds/blue/case.png, left.png, right.png, front.png
+my-earbuds/black/...
+```
+
+```json
+{
+  "match": "WF-C710N",
+  "case": {"width": 150, "height": 110, "front": true, "shadow": true, "seat": {"y": 2}, "out": {"y": 42, "scale": 0.92}},
+  "left": {"width": 65, "height": 57, "seat": {"x": -30, "y": 4, "scale": 0.77}, "out": {"x": -42, "y": -58}},
+  "right": {"width": 65, "height": 57, "seat": {"x": 30, "y": 4, "scale": 0.77}, "out": {"x": 42, "y": -58}},
+  "colors": {"blue": {}, "black": {}}
+}
+```
+
+- `match` is a part of the Bluetooth name of the device.
+- `width` and `height` are the size on the card, which is 260 by 212. Pictures are square and transparent, with the thing
+  in the middle and as large as fits.
+- `seat` and `out` say where something is before and after the buds come out: `x` and `y` from the middle of the card, or
+  of the case for buds that are in it, `angle` in degrees, and `scale`.
+- `front` is the part of the case that is in front of the buds, in a picture as large as that of the case.
+- Anything without a case has only `"device": {"width": 142, "height": 154}`, and one picture, `device.png`. `"shadow": false`
+  is for pictures that have one, and `"shine": false` for white things.
+- `colors` has a folder of pictures for each, and can change anything above for that color. The first is the default.
+
+**The color is chosen automatically** for Sony headphones, which are asked for it over Bluetooth the first time they
+connect. For others, set it by address:
+`gsettings --schemadir ~/.local/share/gnome-shell/extensions/notchbar@vasjan.com/schemas set org.gnome.shell.extensions.notchbar device-colors "{'AA:BB:CC:DD:EE:FF': 'red'}"`.
+
 ## Privacy
 
 - **Clipboard:** copied texts and images are saved on your computer, in `~/.cache/notchbar`, and never sent anywhere.
   Entries that password managers mark as secret are skipped, and you can pause or clear the history.
+- **Shelf:** only the locations of the files are kept, in your session's runtime directory. Files leave your computer only
+  when you share them with a device.
 - **Animated covers:** off by default. When on, the artist and album of the current track are sent to Apple.
 - **Weather:** your GNOME Weather location is sent to the weather service that GNOME uses.
 
@@ -105,6 +164,10 @@ Most of these are in the extension's preferences. The keys are all under `org.gn
 | Key | What it does |
 | --- | --- |
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
+| `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
+| `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |
+| `device-greeting` | Show an animation when a Bluetooth device connects that you have pictures of (on by default). |
+| `device-colors` | The colors of Bluetooth devices, by address. Filled in by devices that tell. |
 | `pomodoro-presets` | Timer durations in minutes offered as quick presets (default `[25, 5, 15]`). |
 | `pomodoro-sound-enabled` | Play an alert sound when a Pomodoro completes. |
 | `weather-fallback-location` | City, latitude and longitude used when GNOME Weather has no location. |
@@ -120,7 +183,7 @@ Most of these are in the extension's preferences. The keys are all under `org.gn
 ## Around the notch
 
 On a MacBook running [Aurora Silicon](https://aurorasilicon.org), the song wraps around the notch: cover on the left,
-spectrum on the right. Hover over it to auto-expand the panel, or turn
+spectrum on the right. Hover over it and both move down into the panel as that opens, or turn
 off **Auto-expand on hover** to show the title under the bar instead. You can also move the system date and clock to the
 left side of the top bar (**Move date to the left**) and hide the workspace dots (**Hide Activities button**).
 

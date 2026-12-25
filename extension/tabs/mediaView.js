@@ -10,11 +10,11 @@ const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 
 /**
- * The compact media tab: 56px cover, title/artist, the wavy seek bar and the
- * transport controls, plus a mini-pill in the top-right corner that switches to
- * the secondary player. Driven from the outside like Panel: the extension calls
- * sync() on 'changed'/'sources', updateTime() on 'position' and updateCover()
- * when the artwork changes.
+ * The compact media tab: 56px cover, title/artist, transport controls in the
+ * header, and the wavy seek bar below, plus a mini-pill in the header that
+ * switches to the secondary player. Driven from the outside like Panel: the
+ * extension calls sync() on 'changed'/'sources', updateTime() on 'position'
+ * and updateCover() when the artwork changes.
  */
 export class MediaView {
     constructor({players, artwork, panel}) {
@@ -69,8 +69,25 @@ export class MediaView {
         this._pill.visible = false;
         header.add_child(this._pill);
 
+        this.controls = new St.BoxLayout({style_class: 'np-controls', y_align: CENTER});
+        this.previous = button('Previous track', () => this._players.current?.previous());
+        this.previous.child.icon_name = 'media-skip-backward-symbolic';
+        this.toggle = button('Play', () => this._players.current?.toggle());
+        this.toggle.style_class = 'icon-button default';
+        this.next = button('Next track', () => this._players.current?.next());
+        this.next.child.icon_name = 'media-skip-forward-symbolic';
+        this.shuffle = button('Shuffle', () => this._players.current?.toggleShuffle());
+        this.repeat = button('Repeat', () => this._players.current?.cycleRepeat());
+        this.controls.add_child(new St.Bin({style_class: 'np-mode', child: this.shuffle}));
+        this.controls.add_child(this.previous);
+        this.controls.add_child(this.toggle);
+        this.controls.add_child(this.next);
+        this.controls.add_child(new St.Bin({style_class: 'np-mode', child: this.repeat}));
+        header.add_child(this.controls);
+
         this.slider = new WavySlider();
         this.slider.add_style_class_name('np-seek');
+        this.slider.setAccent(artwork.accent);
         this.slider.accessible_name = 'Playback position';
         this._seekRow = new St.Bin({child: this.slider, style_class: 'np-seek-row'});
         this._player.add_child(this._seekRow);
@@ -109,22 +126,10 @@ export class MediaView {
         row.add_child(this._times);
         this._player.add_child(row);
         this._timesRow = row;
+    }
 
-        const controls = new St.BoxLayout({style_class: 'np-controls', x_align: CENTER});
-        this.previous = button('Previous track', () => this._players.current?.previous());
-        this.previous.child.icon_name = 'media-skip-backward-symbolic';
-        this.toggle = button('Play', () => this._players.current?.toggle());
-        this.toggle.style_class = 'icon-button default';
-        this.next = button('Next track', () => this._players.current?.next());
-        this.next.child.icon_name = 'media-skip-forward-symbolic';
-        this.shuffle = button('Shuffle', () => this._players.current?.toggleShuffle());
-        this.repeat = button('Repeat', () => this._players.current?.cycleRepeat());
-        controls.add_child(new St.Bin({style_class: 'np-mode', child: this.shuffle}));
-        controls.add_child(this.previous);
-        controls.add_child(this.toggle);
-        controls.add_child(this.next);
-        controls.add_child(new St.Bin({style_class: 'np-mode', child: this.repeat}));
-        this._player.add_child(controls);
+    get hasTrack() {
+        return this._player.visible;
     }
 
     get isDragging() {
@@ -133,6 +138,7 @@ export class MediaView {
 
     updateCover(artwork) {
         this.cover.sync(artwork);
+        this.slider.setAccent(artwork.accent);
     }
 
     syncSources() {

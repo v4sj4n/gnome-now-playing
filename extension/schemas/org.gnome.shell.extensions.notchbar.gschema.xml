@@ -26,6 +26,31 @@
       <summary>Hide the Activities button</summary>
       <description>Hide the top-left Activities workspace indicator so the date and clock sit at the far left.</description>
     </key>
+    <key name="pill-priority" type="s">
+      <choices>
+        <choice value="ai"/>
+        <choice value="waiting"/>
+        <choice value="music"/>
+      </choices>
+      <default>'ai'</default>
+      <summary>Top bar priority</summary>
+      <description>Whether active AI agents or playing music take priority in the top bar pill.</description>
+    </key>
+    <key name="joycon-greeting" type="b">
+      <default>true</default>
+      <summary>Greet Switch 2 Joy-Cons</summary>
+      <description>Shows an animation under the top bar when a Joy-Con connects through the joy2con driver.</description>
+    </key>
+    <key name="device-greeting" type="b">
+      <default>true</default>
+      <summary>Greet Bluetooth devices</summary>
+      <description>Shows an animation under the top bar when a device connects that has pictures in ~/.local/share/notchbar/devices.</description>
+    </key>
+    <key name="device-colors" type="a{ss}">
+      <default>{}</default>
+      <summary>Colors of Bluetooth devices</summary>
+      <description>What devices have reported, by address, so that they are asked only once. Can be set by hand.</description>
+    </key>
     <key name="animated-covers" type="b">
       <default>false</default>
       <summary>Look up animated covers on Apple Music</summary>

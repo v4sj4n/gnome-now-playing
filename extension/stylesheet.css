@@ -34,13 +34,16 @@
 }
 
 /* Continues the notch, whatever the colour of the bar and the state of the button. */
-#panel .panel-button.np-idle,
-#panel .panel-button.np-idle:hover,
-#panel .panel-button.np-idle:focus,
-#panel .panel-button.np-idle:active,
-#panel .panel-button.np-idle:checked {
+#panel .panel-button.np-wrapped,
+#panel .panel-button.np-wrapped:hover,
+#panel .panel-button.np-wrapped:focus,
+#panel .panel-button.np-wrapped:active,
+#panel .panel-button.np-wrapped:checked {
+    color: #ffffff !important;
     background-color: #000000 !important;
     box-shadow: none !important;
+    border-width: 0;
+    border-radius: 0 0 10px 10px;
 }
 
 .np-pill-label {
@@ -61,7 +64,36 @@
     spacing: 2.5em;
 }
 
+/* A device that has just connected: only the thing itself, and its shadow. */
+.np-device-shadow {
+    border-radius: 99px;
+    box-shadow: 0 0 9px 3px rgba(20, 24, 32, 0.35);
+}
+
+/* A file is being dragged, and this takes it. */
+#panel .panel-button.np-drop-ready,
+#panel .panel-button.np-wrapped.np-drop-ready {
+    box-shadow: inset 0 0 0 2px -st-accent-color !important;
+}
+
+.np-drop {
+    margin-top: 6px;
+    padding: 18px 36px;
+    spacing: 9px;
+    border: 2px solid -st-accent-color;
+    border-radius: 18px;
+}
+
+.np-drop StIcon {
+    icon-size: 32px;
+}
+
 /* Popup */
+/* The notch ends above the bar does. */
+.popup-menu-boxpointer.np-below-notch {
+    -boxpointer-gap: 6px;
+}
+
 .popup-menu-content.np-panel {
     padding: 12px;
 }
@@ -154,7 +186,6 @@
 }
 
 .np-seek-row {
-    margin-top: 6px;
     border-radius: 8px;
 }
 
@@ -163,7 +194,8 @@
 }
 
 .slider.np-seek {
-    min-height: 22px;
+    /* The hills above the line, and the glow around the handle. */
+    height: 44px;
 }
 
 .slider.np-seek.np-readonly {
@@ -260,6 +292,20 @@
     icon-size: 40px;
 }
 
+/* Shelf tab */
+.np-shelf-view {
+    min-width: 480px;
+    spacing: 9px;
+}
+
+.button.np-row:checked {
+    background-color: st-transparentize(-st-accent-color, 0.7);
+}
+
+.np-device-status {
+    max-width: 260px;
+}
+
 /* Monitor tab */
 .np-monitor-view {
     spacing: 12px;
@@ -285,7 +331,16 @@
 }
 
 .button.np-provider-chip {
-    padding: 3px 9px;
+    padding: 4px 8px;
+}
+
+.np-provider-chip-icon {
+    icon-size: 16px;
+}
+
+.np-card .button.np-chip.np-provider-chip:checked {
+    background-color: rgba(128, 128, 128, 0.36);
+    box-shadow: inset 0 0 0 2px -st-accent-color;
 }
 
 .slider.np-level.np-nearly-used {

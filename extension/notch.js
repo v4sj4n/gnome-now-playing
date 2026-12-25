@@ -1,17 +1,130 @@
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const TOPBAR = 'aurora-topbar@aurorasilicon.org';
+import {
+    applyIndicatorKeepout,
+    deriveNotchBandCutout,
+    isValidCutout,
+    parseCaptureIndicator,
+    parseCutoutGeometry,
+    parseDtCutout,
+    projectCutout,
+} from './services/notchGeometry.js';
 
-// Puts its child at a place in the top bar, wherever the centre box puts this.
+const TOPBAR = 'aurora-topbar@aurorasilicon.org';
+const DECODER = new TextDecoder();
+
+let GUdev = null;
+try {
+    ({default: GUdev} = await import('gi://GUdev'));
+} catch {
+    // Optional: without GUdev, live capture indicator uevents are not watched.
+}
+
+function readTextFile(file) {
+    if (!file.query_exists(null))
+        return null;
+    try {
+        const [, bytes] = file.load_contents(null);
+        return DECODER.decode(bytes);
+    } catch {
+        return null;
+    }
+}
+
+function readDtCutout(rootPath = '/sys/firmware/devicetree/base') {
+    try {
+        const root = Gio.File.new_for_path(rootPath);
+        const aliasText = readTextFile(root.resolve_relative_path('aliases/dcp'));
+        if (!aliasText)
+            return null;
+        const dcpPath = aliasText.split('\0')[0];
+        if (!dcpPath.startsWith('/') || dcpPath.split('/').includes('..'))
+            return null;
+
+        const dcp = root.resolve_relative_path(dcpPath.slice(1));
+        const notchFile = dcp.get_child('apple,notch-height');
+        if (!notchFile.query_exists(null))
+            return null;
+        const [, notchBytes] = notchFile.load_contents(null);
+
+        let cutoutBytes = null;
+        const cutoutFile = dcp.get_child('apple,panel-cutout');
+        if (cutoutFile.query_exists(null))
+            [, cutoutBytes] = cutoutFile.load_contents(null);
+
+        return parseDtCutout(cutoutBytes, notchBytes);
+    } catch {
+        return null;
+    }
+}
+
+function findConnectorDirs(connector) {
+    const dirs = [];
+    const drm = Gio.File.new_for_path('/sys/class/drm');
+    let enumerator;
+    try {
+        enumerator = drm.enumerate_children(
+            'standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        for (let info; (info = enumerator.next_file(null)); ) {
+            const name = info.get_name();
+            const match = /^card[0-9]+-(.+)$/.exec(name);
+            if (match && match[1] === connector)
+                dirs.push(drm.get_child(name));
+        }
+    } catch {
+        return [];
+    } finally {
+        enumerator?.close(null);
+    }
+    return dirs;
+}
+
+function readConnectorCutout(connector) {
+    const dirs = findConnectorDirs(connector);
+    let found = null;
+    for (const dir of dirs) {
+        if (dir.get_child('camera_above_active_area').query_exists(null))
+            return null;
+
+        let geometry = parseCutoutGeometry(readTextFile(dir.get_child('cutout_geometry')));
+        if (!geometry) {
+            const dt = readDtCutout();
+            if (isValidCutout(dt))
+                geometry = dt;
+            else if (dt?.notchRows)
+                geometry = deriveNotchBandCutout(dt.notchRows, readTextFile(dir.get_child('modes')));
+        }
+        if (geometry) {
+            if (found)
+                return null;
+            found = geometry;
+        }
+    }
+    return found;
+}
+
+function readCaptureIndicator(connector) {
+    for (const dir of findConnectorDirs(connector)) {
+        const text = readTextFile(dir.get_child('capture_indicator'));
+        if (text !== null)
+            return parseCaptureIndicator(text);
+    }
+    return null;
+}
+
+// Puts its child at a place in the top bar, wherever the centre box puts this. The child is as high
+// as the notch, which can be less than the bar is.
 const Island = GObject.registerClass(
 class NotchbarIsland extends St.Widget {
-    place(x, reserve) {
+    place(x, reserve, height = 0) {
         this._x = x;
+        this._height = height;
         this._reserve = reserve;
         this.queue_relayout();
     }
@@ -31,17 +144,32 @@ class NotchbarIsland extends St.Widget {
             return;
         const [, width] = child.get_preferred_width(-1);
         const x1 = (this._x ?? 0) - this.get_parent().get_allocation_box().x1 - box.x1;
-        child.allocate(new Clutter.ActorBox({x1, y1: 0, x2: x1 + width, y2: box.y2 - box.y1}));
+        child.allocate(new Clutter.ActorBox({x1, y1: 0, x2: x1 + width, y2: this._height || box.y2 - box.y1}));
     }
 });
 
-// Wraps the button around the notch while Aurora Top Bar has one in the bar. That extension knows
-// the notch and lays out the date and time beside it, so both come from its private methods.
+// Wraps the button around the notch. When Aurora Top Bar is active, uses its cutout and
+// coordinates with its split clock; otherwise reads the display cutout directly from sysfs/DT.
 export class Notch {
     constructor(settings, button, row, gap, lead, tail, onDateMoved) {
         Object.assign(this, {_settings: settings, _button: button, _row: row, _gap: gap, _lead: lead, _tail: tail, _onDateMoved: onDateMoved});
         this._island = new Island({y_expand: true});
         this._injections = new InjectionManager();
+        this._liveIndicators = new Map();
+        this._udevClient = null;
+        this._udevSignalId = 0;
+
+        if (GUdev) {
+            try {
+                this._udevClient = new GUdev.Client({subsystems: ['drm']});
+                this._udevSignalId = this._udevClient.connect('uevent',
+                    (_client, action, device) => this._onDrmUevent(action, device));
+            } catch {
+                this._udevClient = null;
+                this._udevSignalId = 0;
+            }
+        }
+
         Main.extensionManager.connectObject('extension-state-changed', (_manager, extension) => {
             if (extension.uuid === TOPBAR)
                 this._attach(extension);
@@ -52,10 +180,83 @@ export class Notch {
             'changed::hide-activities', () => this._syncActivities(),
             this);
         Main.sessionMode.connectObject('updated', () => this._syncActivities(), this);
+        Main.layoutManager.connectObject('monitors-changed', () => this._read(), this);
+        global.display.connectObject('workareas-changed', () => this._read(), this);
+        Main.panel.connectObject('notify::text-direction', () => this.sync(), this);
         St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => this.sync(), this);
         this._attach(Main.extensionManager.lookup(TOPBAR));
-        this._syncDatePosition();
         this._syncActivities();
+    }
+
+    _onDrmUevent(action, device) {
+        if (action !== 'change' || !device)
+            return;
+        const prop = device.get_property?.('CAPTURE_INDICATOR');
+        if (prop) {
+            const sysName = device.get_name?.();
+            const match = sysName ? /^card[0-9]+-(.+)$/.exec(sysName) : null;
+            if (match)
+                this._liveIndicators.set(match[1], parseCaptureIndicator(prop));
+        } else {
+            this._liveIndicators.clear();
+        }
+        if (!this._topbar)
+            this._read();
+    }
+
+    _getLiveIndicator(connector) {
+        if (this._liveIndicators.has(connector))
+            return this._liveIndicators.get(connector);
+        const indicator = readCaptureIndicator(connector);
+        this._liveIndicators.set(connector, indicator);
+        return indicator;
+    }
+
+    _findPrimaryBuiltIn() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return null;
+
+        const manager = global.backend.get_monitor_manager();
+        const logicalMonitors = manager?.get_logical_monitors?.() ?? [];
+        const logical = logicalMonitors.find(l => l.get_number() === Main.layoutManager.primaryIndex);
+        if (!logical)
+            return null;
+
+        const physicalMonitors = logical.get_monitors();
+        if (physicalMonitors.length !== 1 || !physicalMonitors[0].is_builtin())
+            return null;
+
+        return {
+            monitor,
+            connector: physicalMonitors[0].get_connector(),
+            transform: typeof logical.get_transform === 'function' ? logical.get_transform() : 0,
+        };
+    }
+
+    _findOwnCutout() {
+        const builtin = this._findPrimaryBuiltIn();
+        if (!builtin)
+            return null;
+
+        const {monitor, connector, transform} = builtin;
+        const cutout = readConnectorCutout(connector);
+        const projected = projectCutout(cutout, monitor.width, monitor.height, transform);
+        if (!projected)
+            return null;
+
+        const indicator = transform === 0 ? this._getLiveIndicator(connector) : null;
+        const geometry = applyIndicatorKeepout(projected, indicator);
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        const workAreaOffset = workArea
+            ? 2 * (workArea.x - monitor.x) + workArea.width - monitor.width
+            : 0;
+
+        return {
+            geometry,
+            panelWidth: monitor.width,
+            workAreaOffset,
+        };
     }
 
     _syncActivities(forceRestore = false) {
@@ -76,7 +277,6 @@ export class Notch {
 
     _onDateSettingChanged() {
         this._attach(Main.extensionManager.lookup(TOPBAR));
-        this._topbar?._syncLayout();
         this._syncDatePosition();
     }
 
@@ -122,31 +322,35 @@ export class Notch {
         const wrap = this._settings.get_boolean('wrap-notch');
         const dateLeft = this._settings.get_boolean('date-on-left');
         const topbar = (wrap || dateLeft) && extension?.state === ExtensionState.ACTIVE ? extension.stateObj : null;
-        if (topbar === this._topbar)
-            return;
-        this._detach();
-        if (!topbar?._syncLayout || !topbar._findActiveCutout)
-            return;
-        this._topbar = topbar;
-        const notch = this;
-        if (topbar._getCenterDateMenu) {
-            this._injections.overrideMethod(topbar, '_getCenterDateMenu', original => function () {
-                if (notch._settings.get_boolean('date-on-left'))
-                    return null;
-                return original.call(this);
-            });
+        if (topbar !== this._topbar) {
+            this._detach(false);
+            if (topbar?._syncLayout && topbar._findActiveCutout) {
+                this._topbar = topbar;
+                const notch = this;
+                if (topbar._getCenterDateMenu) {
+                    this._injections.overrideMethod(topbar, '_getCenterDateMenu', original => function () {
+                        if (notch._settings.get_boolean('date-on-left'))
+                            return null;
+                        return original.call(this);
+                    });
+                }
+                this._injections.overrideMethod(topbar, '_syncLayout', original => function () {
+                    original.call(this);
+                    notch._read();
+                });
+            }
         }
-        this._injections.overrideMethod(topbar, '_syncLayout', original => function () {
-            original.call(this);
-            notch._read();
-        });
-        topbar._syncLayout();
+        if (this._topbar)
+            this._topbar._syncLayout();
+        else
+            this._read();
     }
 
-    _detach() {
+    _detach(restoreDate = false) {
         const topbar = this._topbar;
         this._topbar = this._cutout = null;
-        this._syncDatePosition(true);
+        if (restoreDate)
+            this._syncDatePosition(true);
         this._injections.clear();
         this.sync();
         // Gives the date and time their own places back.
@@ -156,7 +360,9 @@ export class Notch {
     _read() {
         this._syncDatePosition();
         const wrap = this._settings.get_boolean('wrap-notch');
-        const cutout = wrap ? this._topbar._findActiveCutout() : null;
+        const cutout = wrap
+            ? (this._topbar ? this._topbar._findActiveCutout() : this._findOwnCutout())
+            : null;
         // Without a notch this is the privacy dot alone, which has no height for the bar to match.
         this._cutout = cutout?.geometry.minPanelHeight > 0 ? cutout : null;
         this.sync();
@@ -185,7 +391,7 @@ export class Notch {
         }
 
         const {geometry, panelWidth, workAreaOffset} = this._cutout;
-        const clock = this._topbar._splitBox;
+        const clock = this._topbar?._splitBox;
         this._move(this._island, true);
         if (!this._button.visible) {
             this._island.place(0, 0);
@@ -209,7 +415,8 @@ export class Notch {
         const middle = (panelWidth + workAreaOffset) / 2;
 
         // The date and time make room for the button themselves. Without them the island has to.
-        this._island.place(start, clock ? 0 : 2 * Math.ceil(Math.max(middle - start, end - middle)));
+        this._island.place(start, clock ? 0 : 2 * Math.ceil(Math.max(middle - start, end - middle)),
+            Math.floor(geometry.top + geometry.height));
         clock?.setGeometry(
             {...geometry, leftGap: geometry.left - start, rightGap: end - geometry.right},
             panelWidth, workAreaOffset);
@@ -217,12 +424,20 @@ export class Notch {
     }
 
     destroy() {
+        if (this._udevSignalId && this._udevClient) {
+            this._udevClient.disconnect(this._udevSignalId);
+            this._udevSignalId = 0;
+        }
+        this._udevClient = null;
         Main.extensionManager.disconnectObject(this);
         Main.sessionMode.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
+        global.display.disconnectObject(this);
+        Main.panel.disconnectObject(this);
         this._settings.disconnectObject(this);
         St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         this._syncActivities(true);
-        this._detach();
+        this._detach(true);
         this._island.destroy();
     }
 }

@@ -15,6 +15,7 @@ import {
     serializeEntries,
     parseEntries,
 } from './clipboardRules.js';
+import {toUriList} from './shelfRules.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
 Gio._promisify(Gio.File.prototype, 'replace_contents_async', 'replace_contents_finish');
@@ -125,6 +126,13 @@ export class ClipboardStore extends EventEmitter {
             clipboard.set_content(St.ClipboardType.CLIPBOARD, entry.mimetype, new GLib.Bytes(contents));
         }
         return true;
+    }
+
+    /** Copies files, to paste them in a file manager or an app. They stay out of the history. */
+    copyFiles(uris) {
+        this._ignoreNextOwnerChange = true;
+        St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'text/uri-list',
+            new GLib.Bytes(new TextEncoder().encode(toUriList(uris))));
     }
 
     async _capture() {

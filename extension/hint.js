@@ -29,10 +29,13 @@ export class Hint {
     _place() {
         const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
         const [x] = this._gap.get_transformed_position();
+        const [, btnY] = this._button.get_transformed_position();
+        const [, btnHeight] = this._button.get_transformed_size();
         const [, width] = this.actor.get_preferred_width(-1);
         const start = Math.round(x + (this._gap.width - width) / 2);
+        const y = Math.max(panelBox.y + panelBox.height, Math.round(btnY + btnHeight));
         this.actor.set_position(
-            Math.clamp(start, monitor.x, monitor.x + monitor.width - width), panelBox.y + panelBox.height);
+            Math.clamp(start, monitor.x, monitor.x + monitor.width - width), y);
     }
 
     _sync() {

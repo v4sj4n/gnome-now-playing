@@ -56,6 +56,21 @@ for (const [state, expected] of priorityCases)
     test(`rankPriority ${JSON.stringify(state)} -> ${expected}`,
         () => equal(rankPriority(state), expected));
 
+// Mode-specific priority: 'waiting' lets playing music beat working AI, while
+// 'music' lets playing music beat both waiting and working AI.
+const modeCases = [
+    [{aiWaiting: true, aiWorking: true, mediaPlaying: true, pomodoroRunning: true, mode: 'waiting'}, 'ai-waiting'],
+    [{aiWaiting: false, aiWorking: true, mediaPlaying: true, pomodoroRunning: true, mode: 'waiting'}, 'media'],
+    [{aiWaiting: false, aiWorking: true, mediaPlaying: false, pomodoroRunning: true, mode: 'waiting'}, 'ai-working'],
+    [{aiWaiting: true, aiWorking: true, mediaPlaying: true, pomodoroRunning: true, mode: 'music'}, 'media'],
+    [{aiWaiting: true, aiWorking: false, mediaPlaying: false, pomodoroRunning: true, mode: 'music'}, 'ai-waiting'],
+    [{aiWaiting: false, aiWorking: true, mediaPlaying: false, pomodoroRunning: true, mode: 'music'}, 'ai-working'],
+];
+
+for (const [state, expected] of modeCases)
+    test(`rankPriority mode=${state.mode} ${JSON.stringify(state)} -> ${expected}`,
+        () => equal(rankPriority(state), expected));
+
 test('formatElapsedMinutes floors to whole minutes', () => {
     equal(formatElapsedMinutes(0, 0), '0m');
     equal(formatElapsedMinutes(0, 59_999), '0m');
@@ -81,6 +96,11 @@ const dotCases = [
     [{mediaPlaying: true, pomodoroRunning: true, primaryPriority: 'ai-working'}, [DOT_COLORS.media, DOT_COLORS.pomodoro]],
     [{mediaPlaying: true, pomodoroRunning: true, primaryPriority: 'ai-waiting'}, [DOT_COLORS.media, DOT_COLORS.pomodoro]],
     [{mediaPlaying: false, pomodoroRunning: false, primaryPriority: 'ai-waiting'}, []],
+    [{mediaPlaying: false, pomodoroRunning: false, shelfFilled: true, primaryPriority: 'idle'}, [DOT_COLORS.shelf]],
+    [{mediaPlaying: true, pomodoroRunning: false, shelfFilled: true, primaryPriority: 'ai-working'}, [DOT_COLORS.media, DOT_COLORS.shelf]],
+    [{aiActive: true, mediaPlaying: true, pomodoroRunning: false, shelfFilled: false, primaryPriority: 'media'}, [DOT_COLORS.ai]],
+    [{aiActive: true, mediaPlaying: true, pomodoroRunning: true, shelfFilled: true, primaryPriority: 'media'}, [DOT_COLORS.ai, DOT_COLORS.pomodoro, DOT_COLORS.shelf]],
+    [{aiActive: true, mediaPlaying: true, pomodoroRunning: false, shelfFilled: false, primaryPriority: 'ai-waiting'}, [DOT_COLORS.media]],
 ];
 
 for (const [state, expected] of dotCases)
@@ -88,8 +108,9 @@ for (const [state, expected] of dotCases)
         () => deepEqual(getDotBadges(state), expected));
 
 test('dot colors are distinct', () => {
-    if (DOT_COLORS.media === DOT_COLORS.pomodoro)
-        throw new Error('media and pomodoro dot colors must differ');
+    const colors = Object.values(DOT_COLORS);
+    if (new Set(colors).size !== colors.length)
+        throw new Error('dot colors must all differ');
 });
 
 if (failures) {

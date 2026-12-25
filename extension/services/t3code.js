@@ -12,11 +12,31 @@ const USAGE_NAMES = {claudeAgent: 'claude'};
 const LOGOS = [
     [/claude/i, 'claude'], [/codex|openai/i, 'codex'], [/mistral/i, 'mistral'],
     [/antigravity|gemini/i, 'antigravity'], [/opencode/i, 'opencode'], [/cursor/i, 'cursor'],
+    [/copilot/i, 'copilot'], [/kiro/i, 'kiro'], [/muse/i, 'muse'],
 ];
+const PROVIDER_ICONS = {
+    antigravity: 'antigravity.svg',
+    gemini: 'gemini.svg',
+    claude: 'claude.svg',
+    codex: 'codex.svg',
+    openai: 'codex.svg',
+    mistral: 'mistral.svg',
+    opencode: 'opencode.svg',
+    cursor: 'cursor.svg',
+    copilot: 'copilot.svg',
+    kiro: 'kiro.svg',
+    muse: 'muse.svg',
+    t3code: 't3code.svg',
+};
 
 /** The session provider of a T3 Code provider instance. */
 export function providerLogo(instance) {
     return LOGOS.find(([pattern]) => pattern.test(instance ?? ''))?.[1] ?? 't3code';
+}
+
+/** Icon filename inside extension/icons/ for an AI provider. */
+export function providerIconName(provider) {
+    return PROVIDER_ICONS[provider] ?? 'agent-symbolic.svg';
 }
 
 /** What the AI tab shows of a provider status file, or null for one that is not in use. */
@@ -24,9 +44,11 @@ export function parseProvider(json) {
     const {instanceId, driver, displayName, enabled, installed, usageLimits} = JSON.parse(json);
     if (!instanceId || !enabled || !installed)
         return null;
+    const provider = [instanceId, driver, displayName].map(providerLogo).find(name => name !== 't3code') ?? 't3code';
     return {
         id: instanceId,
         name: displayName || instanceId,
+        provider,
         usageName: USAGE_NAMES[driver] ?? driver,
         limits: (usageLimits?.windows ?? []).map(({label, usedPercent, resetsAt}) => ({
             label,

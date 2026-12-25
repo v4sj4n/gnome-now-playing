@@ -1,0 +1,218 @@
+import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {CaseMotion} from './services/caseMotion.js';
+import {CARD, GreetingMotion} from './services/greetingMotion.js';
+
+// A greeting that had to wait longer than this for the panel to close is no longer news.
+const PENDING_MAX_US = 8_000_000;
+const GAP = 8;
+// Around the card, for its shadow.
+const MARGIN = 36;
+
+// A soft band of light across a picture, only where that is opaque.
+const Gleam = GObject.registerClass(class NotchbarGleam extends Clutter.ShaderEffect {
+    vfunc_get_static_snippet() {
+        return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, 'uniform float center;', `
+            vec2 place = cogl_tex_coord_in[0].xy - 0.5;
+            float away = (place.x + 0.3 * place.y - center) / 0.11;
+            cogl_color_out.rgb += 0.23 * exp(-away * away) * cogl_color_out.a;`);
+    }
+
+    // In widths of the picture from its middle.
+    set center(center) {
+        this.enabled = center !== null;
+        if (this.enabled)
+            this.set_uniform_value('center', center + 0.0001);
+    }
+});
+
+// One part of a device: a picture, with a soft shadow on the ground that stays when it is lifted.
+class Part {
+    constructor({file, size, width: partWidth, height: partHeight, shadow, shine}, scale) {
+        Object.assign(this, {_scale: scale, _size: size, _width: partWidth, _height: partHeight, _shine: shine});
+        const [width, height] = [partWidth * scale, partHeight * scale];
+        this.shadow = new St.Widget({
+            style_class: 'np-device-shadow',
+            width: width * 0.6,
+            height: scale,
+            visible: shadow,
+        });
+        this.shadow.set_pivot_point(0.5, 0.5);
+        this.actor = new Clutter.Actor({width, height});
+        this.actor.set_pivot_point(0.5, 0.5);
+        // Icons are square, with the part in the middle.
+        const picture = new St.Icon({
+            gicon: new Gio.FileIcon({file}),
+            icon_size: size,
+            x: (width - size * scale) / 2,
+            y: (height - size * scale) / 2,
+        });
+        this._gleam = new Gleam({enabled: false});
+        picture.add_effect(this._gleam);
+        this.actor.add_child(picture);
+    }
+
+    // `carried`: it brings its ground along.
+    place({x, y, angle, scale: size}, gleam, carried) {
+        const scale = this._scale;
+        const top = (CARD.height - this._height) / 2;
+        const left = CARD.width / 2 + x;
+        this.actor.set_position((left - this._width / 2) * scale, (top + y) * scale);
+        this.actor.rotation_angle_z = angle;
+        this.actor.set_scale(size, size);
+        // The higher it is, the wider and the fainter.
+        const lift = carried ? 0 : Math.min(1, Math.abs(y) / 40);
+        const ground = (CARD.height + this._height * size) / 2 + (carried ? y : 0);
+        this.shadow.set_position(left * scale - this.shadow.width / 2, (ground + (carried ? -1 : 3)) * scale);
+        this.shadow.scale_x = size * (1 + 0.4 * lift);
+        this.shadow.opacity = Math.round(255 * (1 - lift));
+        this._gleam.center = gleam === null || !this._shine ? null : (gleam - x) / (this._size * size);
+    }
+}
+
+/**
+ * A card that comes out of the bar, under the button, to present a device which has just connected.
+ * A device is {id, name, layers, poses}. Each layer is {name, file, size, width, height, shadow,
+ * shine}: a square picture that is shown `size` wide, how large the thing in the middle of it is, and
+ * whether it has a shadow, and light sweeps over it, which something white dissolves in. Without
+ * `poses`, the layers are the one or two parts of the device, the left one first, and two dock. With
+ * them, they are a case with buds that come out, see CaseMotion. A click sends the card back.
+ */
+export class DeviceGreeting {
+    constructor(button, gap) {
+        Object.assign(this, {_button: button, _gap: gap, _parts: new Map(), _pending: null});
+        button.menu.connectObject('open-state-changed', (_menu, open) => this._onMenu(open), this);
+    }
+
+    /** Presents a device. When it is on the card already, its new parts join it. */
+    greet(device) {
+        if (Main.layoutManager.primaryMonitor?.inFullscreen || !this._button.mapped)
+            return;
+        // The panel is in the same place.
+        if (this._button.menu.isOpen) {
+            this._pending = {device, time: GLib.get_monotonic_time()};
+            return;
+        }
+
+        const names = device.layers.map(({name}) => name);
+        const same = this._device?.id === device.id && [...this._parts.keys()].every(name => names.includes(name));
+        if (!same)
+            this._build(device);
+        this._device = device;
+        this._card.accessible_name = `${device.name} connected`;
+        for (const layer of device.layers) {
+            if (this._parts.has(layer.name))
+                continue;
+            const part = new Part(layer, this._scale);
+            this._parts.set(layer.name, part);
+            this._group.add_child(part.actor);
+            this._group.insert_child_at_index(part.shadow, 0);
+        }
+        this._motion.show(names);
+        this._draw();
+    }
+
+    _onMenu(open) {
+        if (open) {
+            this._hide();
+            return;
+        }
+        const pending = this._pending;
+        this._pending = null;
+        if (pending && GLib.get_monotonic_time() - pending.time < PENDING_MAX_US)
+            this.greet(pending.device);
+    }
+
+    _build(device) {
+        this._hide();
+        const scale = this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const {enable_animations: animations, reduced_motion: reduced} = St.Settings.get();
+        const still = !animations || reduced;
+        const {width, height} = device.layers[0];
+        this._motion = device.poses ? new CaseMotion(device.poses, still) : new GreetingMotion(width, still, height);
+
+        // Begins where the bar ends, so that the card comes out from behind it, whatever its colour.
+        this._window = new Clutter.Actor({
+            width: (CARD.width + 2 * MARGIN) * scale,
+            height: (CARD.height + GAP + MARGIN) * scale,
+            clip_to_allocation: true,
+        });
+        // The shell can destroy it as well, when it quits.
+        this._window.connect('destroy', () => {
+            this._timeline?.stop();
+            this._timeline = null;
+            this._parts.clear();
+            this._window = this._card = this._group = this._device = this._motion = null;
+        });
+        this._card = new St.Widget({
+            x: MARGIN * scale,
+            y: GAP * scale,
+            width: CARD.width * scale,
+            height: CARD.height * scale,
+            reactive: true,
+        });
+        this._card.connect('button-press-event', () => {
+            this._motion.dismiss();
+            return Clutter.EVENT_STOP;
+        });
+        this._group = new Clutter.Actor({width: this._card.width, height: this._card.height});
+        this._group.set_pivot_point(0.5, 0.5);
+        this._card.add_child(this._group);
+        this._window.add_child(this._card);
+        Main.uiGroup.insert_child_below(this._window, Main.layoutManager.panelBox);
+        this._place();
+
+        // Runs until the motion has ended.
+        this._timeline = new Clutter.Timeline({actor: this._window, duration: 1000, repeat_count: -1});
+        this._timeline.connect('new-frame', timeline => {
+            this._motion.advance(timeline.get_delta() / 1000);
+            if (this._motion.finished)
+                this._hide();
+            else
+                this._draw();
+        });
+        this._timeline.start();
+    }
+
+    _draw() {
+        const {card, size, gleam} = this._motion;
+        this._card.translation_y = card.y * this._scale;
+        this._card.opacity = Math.round(255 * card.opacity);
+        this._group.set_scale(size, size);
+        const {poses} = this._device;
+        for (const [name, part] of this._parts) {
+            const boxed = !!poses && !(name === 'left' || name === 'right');
+            part.place(this._motion.pose(name), gleam, boxed);
+        }
+    }
+
+    _place() {
+        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
+        const anchor = this._gap.visible ? this._gap : this._button;
+        const [x] = anchor.get_transformed_position();
+        const [width] = anchor.get_transformed_size();
+        const [, y] = this._button.get_transformed_position();
+        const [, height] = this._button.get_transformed_size();
+        const inset = (GAP - MARGIN) * this._scale;
+        this._window.set_position(
+            Math.clamp(Math.round(x + (width - this._window.width) / 2),
+                monitor.x + inset, monitor.x + monitor.width - this._window.width - inset),
+            Math.max(panelBox.y + panelBox.height, Math.round(y + height)));
+    }
+
+    _hide() {
+        this._window?.destroy();
+    }
+
+    destroy() {
+        this._button.menu.disconnectObject(this);
+        this._pending = null;
+        this._hide();
+    }
+}

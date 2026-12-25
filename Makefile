@@ -2,7 +2,7 @@ UUID := notchbar@vasjan.com
 PREFIX ?= /usr
 DESTDIR ?=
 EXTENSIONS := $(DESTDIR)$(PREFIX)/share/gnome-shell/extensions
-FILES := $(wildcard extension/*.js extension/tabs/*.js extension/services/*.js extension/icons/*.svg) \
+FILES := $(wildcard extension/*.js extension/tabs/*.js extension/services/*.js extension/icons/*.svg extension/icons/*.png) \
          extension/metadata.json extension/stylesheet.css LICENSE NOTICE
 SCHEMAS := extension/schemas/org.gnome.shell.extensions.notchbar.gschema.xml extension/schemas/gschemas.compiled
 TESTS := $(wildcard tests/*.js)

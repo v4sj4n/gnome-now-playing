@@ -5,7 +5,10 @@ import GLib from 'gi://GLib';
 // shell modules that plain gjs cannot load). Only gi://GLib, which plain gjs
 // provides.
 
-const PROVIDERS = ['t3code', 'claude', 'codex', 'mistral', 'antigravity', 'opencode', 'cursor', 'custom'];
+const PROVIDERS = [
+    't3code', 'claude', 'codex', 'openai', 'mistral',
+    'antigravity', 'gemini', 'opencode', 'cursor', 'copilot', 'kiro', 'muse', 'custom',
+];
 const STATES = ['working', 'waiting', 'done', 'failed'];
 const MAX_TITLE = 200;
 

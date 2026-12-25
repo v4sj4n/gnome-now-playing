@@ -23,10 +23,15 @@ const PROVIDER_NAMES = {
     t3code: 'T3 Code',
     claude: 'Claude',
     codex: 'Codex',
+    openai: 'OpenAI',
     mistral: 'Mistral',
     antigravity: 'Antigravity',
+    gemini: 'Gemini',
     opencode: 'OpenCode',
     cursor: 'Cursor',
+    copilot: 'Copilot',
+    kiro: 'Kiro',
+    muse: 'Muse',
 };
 
 // From here on the bar of a limit is drawn as a warning.
@@ -41,12 +46,12 @@ const ELAPSED_REFRESH_SECONDS = 30;
  * Syncs itself on the aggregator's 'changed' signal.
  */
 export class AiHubView {
-    constructor({aggregator, providers, panel, agentIcon}) {
+    constructor({aggregator, providers, panel, providerIcon}) {
         this._providers = providers;
         // Null follows the provider that is at work.
         this._chosen = null;
         this._panel = panel;
-        this._agentIcon = agentIcon;
+        this._providerIcon = providerIcon;
         this._aggregator = aggregator;
         this._rows = new Map();
 
@@ -139,7 +144,7 @@ export class AiHubView {
         const header = new St.BoxLayout({style_class: 'np-ai-line'});
         this._card.add_child(header);
         header.add_child(new St.Icon({
-            gicon: this._agentIcon,
+            gicon: this._providerIcon(provider.provider),
             style_class: 'np-ai-logo',
             y_align: CENTER,
         }));
@@ -152,11 +157,14 @@ export class AiHubView {
         if (this._providers.list.length > 1) {
             const chips = new St.BoxLayout({style_class: 'np-card-row', y_align: CENTER});
             header.add_child(chips);
-            for (const {id, name} of this._providers.list) {
+            for (const {id, name, provider: logo} of this._providers.list) {
                 const chip = button(name, () => {
                     this._chosen = id;
                     this._syncProvider();
-                }, 'button np-chip np-provider-chip', new St.Label({text: name.slice(0, 2)}));
+                }, 'button np-chip np-provider-chip', new St.Icon({
+                    gicon: this._providerIcon(logo),
+                    style_class: 'np-provider-chip-icon',
+                }));
                 chip.checked = id === provider.id;
                 chips.add_child(chip);
                 if (focused && chip.checked)
@@ -221,7 +229,7 @@ export class AiHubView {
         }, 'button flat np-row', line);
 
         const icon = new St.Icon({
-            gicon: this._agentIcon,
+            gicon: this._providerIcon(session.provider),
             style_class: 'np-ai-icon',
             y_align: CENTER,
         });
@@ -255,11 +263,12 @@ export class AiHubView {
 
         row.connect('key-focus-in', () => ensureActorVisibleInScrollView(this._scroll, container));
         this._list.add_child(container);
-        return {container, row, title, state, nudge, entry, session};
+        return {container, row, icon, title, state, nudge, entry, session};
     }
 
     _updateRow(row, session) {
         row.session = session;
+        row.icon.gicon = this._providerIcon(session.provider);
         row.title.text = session.title;
         row.state.style_class = `np-secondary np-ai-${session.state}`;
         row.state.opacity = session.state === 'waiting' ? 255 : SECONDARY_OPACITY;
