@@ -6,6 +6,8 @@ import {
     parseNetDev,
     parseDefaultGateway,
     parseHwmonTemp,
+    classifyTempSensor,
+    summarizeTemperatures,
 } from '../extension/services/sysStatsParser.js';
 
 // Tests for the pure /proc and hwmon parsers in
@@ -146,6 +148,42 @@ test('parseHwmonTemp rejects insane sensor values', () => {
     equal(parseHwmonTemp('200000'), null);
     equal(parseHwmonTemp('-100000'), null);
     equal(parseHwmonTemp('999999'), null);
+});
+
+test('classifyTempSensor maps Apple Silicon and standard Linux sensors', () => {
+    equal(classifyTempSensor('macsmc_hwmon', 'CPU P-cluster Temperature 6'), 'cpu');
+    equal(classifyTempSensor('macsmc_hwmon', 'SoC die Te04'), 'cpu');
+    equal(classifyTempSensor('coretemp', 'Package id 0'), 'cpu');
+    equal(classifyTempSensor('macsmc_hwmon', 'GPU Temperature 2'), 'gpu');
+    equal(classifyTempSensor('macsmc_hwmon', 'SoC die Tg0X'), 'gpu');
+    equal(classifyTempSensor('amdgpu', 'edge'), 'gpu');
+    equal(classifyTempSensor('nvme', 'Composite'), 'ssd');
+    equal(classifyTempSensor('macsmc_hwmon', 'NAND Flash Temperature'), 'ssd');
+    equal(classifyTempSensor('macsmc_battery', 'temp'), 'battery');
+    equal(classifyTempSensor('macsmc_hwmon', 'Battery Hotspot'), 'battery');
+    equal(classifyTempSensor('macsmc_hwmon', 'WiFi/BT Module Temp'), 'wifi');
+    equal(classifyTempSensor('tas2764', ''), null);
+    equal(classifyTempSensor('macsmc_hwmon', 'Ambient (TAOL)'), null);
+});
+
+test('summarizeTemperatures computes overall and per-component maxima', () => {
+    deepEqual(summarizeTemperatures([
+        {hwmonName: 'macsmc_hwmon', label: 'CPU P-cluster Temperature 1', celsius: 50},
+        {hwmonName: 'macsmc_hwmon', label: 'CPU P-cluster Temperature 6', celsius: 72},
+        {hwmonName: 'macsmc_hwmon', label: 'GPU Temperature 2', celsius: 81},
+        {hwmonName: 'nvme', label: 'Composite', celsius: 41},
+        {hwmonName: 'macsmc_hwmon', label: 'NAND Flash Temperature', celsius: 44},
+        {hwmonName: 'macsmc_battery', label: 'temp', celsius: 34},
+        {hwmonName: 'macsmc_hwmon', label: 'WiFi/BT Module Temp', celsius: 52},
+        {hwmonName: 'tas2764', label: '', celsius: 38},
+    ]), {
+        tempCelsius: 81,
+        temps: {cpu: 72, gpu: 81, ssd: 44, battery: 34, wifi: 52},
+    });
+    deepEqual(summarizeTemperatures([]), {
+        tempCelsius: null,
+        temps: {cpu: null, gpu: null, ssd: null, battery: null, wifi: null},
+    });
 });
 
 const ROUTE_HEADER = 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT';

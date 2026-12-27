@@ -33,17 +33,44 @@
     spacing: 6px;
 }
 
-/* Continues the notch, whatever the colour of the bar and the state of the button. */
-#panel .panel-button.np-wrapped,
+/* Matches Veme's top bar pill styling while keeping a solid black notch. */
+#panel .panel-button.np-wrapped {
+    /* The shell fades between whole styles, so the notch would come back after the liquid has gone. */
+    transition-duration: 0ms;
+    color: #e7f2f2 !important;
+    background-color: #000000 !important;
+    border: 1px solid rgba(210, 238, 240, 0.16);
+    border-top-width: 0;
+    border-radius: 0 0 15px 15px;
+    box-shadow: 0 3px 12px 0 rgba(0, 0, 0, 0.42) !important;
+    margin: 0;
+    -natural-hpadding: 10px;
+    -minimum-hpadding: 6px;
+}
+
 #panel .panel-button.np-wrapped:hover,
-#panel .panel-button.np-wrapped:focus,
+#panel .panel-button.np-wrapped:focus {
+    background-color: #000000 !important;
+    border-color: rgba(210, 238, 240, 0.22);
+    box-shadow: 0 3px 12px 0 rgba(0, 0, 0, 0.42) !important;
+}
+
 #panel .panel-button.np-wrapped:active,
 #panel .panel-button.np-wrapped:checked {
-    color: #ffffff !important;
     background-color: #000000 !important;
+    border-color: rgba(133, 206, 209, 0.32);
+    box-shadow: 0 3px 12px 0 rgba(0, 0, 0, 0.42) !important;
+}
+
+/* While dropped down, hide the notch's side wings and ears so they live in the liquid. */
+#panel .panel-button.np-wrapped.np-wings-hidden,
+#panel .panel-button.np-wrapped.np-wings-hidden:hover,
+#panel .panel-button.np-wrapped.np-wings-hidden:focus,
+#panel .panel-button.np-wrapped.np-wings-hidden:active,
+#panel .panel-button.np-wrapped.np-wings-hidden:checked {
+    background-color: transparent !important;
+    border-color: transparent !important;
     box-shadow: none !important;
-    border-width: 0;
-    border-radius: 0 0 10px 10px;
 }
 
 .np-pill-label {
@@ -89,9 +116,13 @@
 }
 
 /* Popup */
-/* The notch ends above the bar does. */
-.popup-menu-boxpointer.np-below-notch {
-    -boxpointer-gap: 6px;
+.popup-menu-boxpointer.np-liquid-morphing {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    -arrow-background-color: transparent !important;
+    -arrow-border-color: transparent !important;
+    -arrow-border-width: 0px !important;
 }
 
 .popup-menu-content.np-panel {
@@ -315,9 +346,50 @@
     spacing: 6px;
 }
 
+.np-temp-breakdown {
+    spacing: 6px;
+}
+
+.np-temp-tile {
+    padding: 6px 4px;
+    spacing: 2px;
+    border-radius: 8px;
+    background-color: rgba(128, 128, 128, 0.14);
+}
+
+.np-temp-tile-label {
+    font-size: 0.78em;
+}
+
+.np-temp-tile-value {
+    font-size: 0.92em;
+    font-weight: bold;
+}
+
 .slider.np-level {
     height: 6px;
     -barlevel-height: 6px;
+}
+
+.np-fan-card {
+    margin-top: 3px;
+}
+
+.np-fan-manual {
+    spacing: 4px;
+    margin-top: 3px;
+}
+
+.slider.np-fan-slider {
+    height: 18px;
+}
+
+.np-fan-bound {
+    font-size: 0.8em;
+}
+
+.np-fan-note {
+    font-size: 0.85em;
 }
 
 /* AI tab */

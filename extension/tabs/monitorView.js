@@ -1,12 +1,22 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
+import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
-import {SECONDARY_OPACITY} from '../panel.js';
+import {SECONDARY_OPACITY, button} from '../panel.js';
+import {formatFanPercent, fractionToRpm, rpmToFraction} from '../services/fanControlParser.js';
 
+const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 // The temperature that fills its bar.
 const HOT_CELSIUS = 100;
+const TEMP_ITEMS = [
+    {key: 'cpu', label: 'CPU'},
+    {key: 'gpu', label: 'GPU'},
+    {key: 'ssd', label: 'SSD'},
+    {key: 'battery', label: 'Battery'},
+    {key: 'wifi', label: 'Wi-Fi'},
+];
 
 function formatBytes(bytes) {
     if (bytes >= 1024 ** 3)
@@ -25,20 +35,41 @@ function formatRate(bytesPerSecond) {
 }
 
 /**
- * The monitor tab: processor, memory, temperature, network and local IP rows fed by
- * SysStatsService. The service only polls while started, so the tab is started
- * when it is shown and stopped when it is hidden or destroyed.
+ * The monitor tab: processor, memory, temperature, network, local IP and
+ * optional fan control rows fed by SysStatsService and FanControlService.
+ * Both services only poll RPM/stats while started, so the tab starts them when
+ * shown and stops them when hidden or destroyed.
  */
 export class MonitorView {
-    constructor({sysStats}) {
+    constructor({sysStats, fanControl}) {
         this._sysStats = sysStats;
+        this._fanControl = fanControl ?? null;
+        this._fanState = this._fanControl?.state ?? null;
+        this._draggingFan = false;
+        this._syncingFan = false;
+
         this.actor = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-monitor-view'});
         this._cpu = this._addRow('Processor', true);
         this._ram = this._addRow('Memory', true);
         this._temp = this._addRow('Temperature', true);
+        this._tempRow = this._buildTempBreakdown();
+        this.actor.add_child(this._tempRow.actor);
         this._net = this._addRow('Network', false);
         this._ip = this._addRow('Local IP', false);
+
+        this._fanCard = this._buildFanCard();
+        this.actor.add_child(this._fanCard);
+
         this._updatedId = sysStats.connect('updated', (_emitter, stats) => this._update(stats));
+        this._fanUpdatedId = this._fanControl
+            ? this._fanControl.connect('updated', (_emitter, state) => this._updateFan(state))
+            : 0;
+        if (this._fanState)
+            this._updateFan(this._fanState);
+    }
+
+    get isDragging() {
+        return this._draggingFan;
     }
 
     _addRow(name, hasLevel) {
@@ -57,15 +88,168 @@ export class MonitorView {
         return {row, value, level};
     }
 
+    _buildTempBreakdown() {
+        const actor = new St.BoxLayout({
+            style_class: 'np-temp-breakdown',
+            x_expand: true,
+            visible: false,
+        });
+        actor.layout_manager.homogeneous = true;
+        const tiles = {};
+        for (const {key, label} of TEMP_ITEMS) {
+            const tile = new St.BoxLayout({
+                orientation: VERTICAL,
+                style_class: 'np-temp-tile',
+                x_expand: true,
+                visible: false,
+            });
+            tile.add_child(new St.Label({
+                text: label,
+                opacity: SECONDARY_OPACITY,
+                style_class: 'np-temp-tile-label',
+                x_align: CENTER,
+            }));
+            const value = new St.Label({
+                text: '—',
+                style_class: 'np-temp-tile-value np-numeric',
+                x_align: CENTER,
+            });
+            tile.add_child(value);
+            actor.add_child(tile);
+            tiles[key] = {tile, value};
+        }
+        return {actor, tiles};
+    }
+
+    _chip(text, name, action) {
+        const chip = button(name, action, 'button np-chip',
+            new St.Label({text, x_align: CENTER, y_align: CENTER}));
+        chip.toggle_mode = true;
+        return chip;
+    }
+
+    _buildFanCard() {
+        const card = new St.BoxLayout({
+            orientation: VERTICAL,
+            style_class: 'np-card np-fan-card',
+            visible: false,
+        });
+
+        const header = new St.BoxLayout({style_class: 'np-card-row'});
+        header.add_child(new St.Label({
+            text: 'Fan',
+            style_class: 'np-heading',
+            y_align: CENTER,
+        }));
+        this._fanRpm = new St.Label({
+            opacity: SECONDARY_OPACITY,
+            style_class: 'np-secondary np-numeric',
+            text: '—',
+            y_align: CENTER,
+            x_expand: true,
+        });
+        header.add_child(this._fanRpm);
+
+        this._fanAuto = this._chip('Auto', 'Automatic fan speed', () => {
+            if (!this._fanControl)
+                return;
+            this._fanControl.setMode('auto');
+            this._syncFanChips();
+        });
+        this._fanManual = this._chip('Manual', 'Manual fan speed', () => {
+            if (!this._fanControl)
+                return;
+            this._fanControl.setMode('manual');
+            this._syncFanChips();
+        });
+        header.add_child(this._fanAuto);
+        header.add_child(this._fanManual);
+        card.add_child(header);
+
+        this._fanLevel = new BarLevel({
+            style_class: 'slider np-level',
+            x_expand: true,
+            accessible_name: 'Current fan speed',
+        });
+        card.add_child(this._fanLevel);
+
+        this._fanManualBox = new St.BoxLayout({
+            orientation: VERTICAL,
+            style_class: 'np-fan-manual',
+            visible: false,
+        });
+        const targetLine = new St.BoxLayout();
+        targetLine.add_child(new St.Label({
+            text: 'Target speed',
+            style_class: 'np-secondary',
+            x_expand: true,
+        }));
+        this._fanTargetLabel = new St.Label({
+            opacity: SECONDARY_OPACITY,
+            style_class: 'np-secondary np-numeric',
+            text: '—',
+        });
+        targetLine.add_child(this._fanTargetLabel);
+        this._fanManualBox.add_child(targetLine);
+
+        this._fanSlider = new Slider(0);
+        this._fanSlider.add_style_class_name('np-fan-slider');
+        this._fanSlider.accessible_name = 'Manual fan speed';
+        this._fanSlider.connect('drag-begin', () => {
+            this._draggingFan = true;
+        });
+        this._fanSlider.connect('notify::value', () => {
+            if (this._syncingFan || !this._fanControl || !this._fanState)
+                return;
+            const rpm = fractionToRpm(this._fanSlider.value, this._fanState.minRpm, this._fanState.maxRpm);
+            this._updateTargetLabel(rpm, this._fanState.minRpm, this._fanState.maxRpm);
+            this._fanControl.setTargetRpm(rpm, !this._draggingFan);
+        });
+        this._fanSlider.connect('drag-end', () => {
+            this._draggingFan = false;
+            if (!this._fanControl || !this._fanState)
+                return;
+            const rpm = fractionToRpm(this._fanSlider.value, this._fanState.minRpm, this._fanState.maxRpm);
+            this._fanControl.setTargetRpm(rpm, true);
+        });
+        this._fanManualBox.add_child(this._fanSlider);
+
+        const bounds = new St.BoxLayout();
+        this._fanMinLabel = new St.Label({
+            opacity: SECONDARY_OPACITY,
+            style_class: 'np-fan-bound np-numeric',
+            x_expand: true,
+        });
+        this._fanMaxLabel = new St.Label({
+            opacity: SECONDARY_OPACITY,
+            style_class: 'np-fan-bound np-numeric',
+        });
+        bounds.add_child(this._fanMinLabel);
+        bounds.add_child(this._fanMaxLabel);
+        this._fanManualBox.add_child(bounds);
+        card.add_child(this._fanManualBox);
+
+        this._fanNote = new St.Label({
+            opacity: SECONDARY_OPACITY,
+            style_class: 'np-secondary np-fan-note',
+            visible: false,
+        });
+        card.add_child(this._fanNote);
+
+        return card;
+    }
+
     start() {
         this._sysStats.start();
+        this._fanControl?.start();
     }
 
     stop() {
         this._sysStats.stop();
+        this._fanControl?.stop();
     }
 
-    _update({cpuPercent, ramUsed, ramTotal, netUp, netDown, localIp, tempCelsius}) {
+    _update({cpuPercent, ramUsed, ramTotal, netUp, netDown, localIp, tempCelsius, temps}) {
         this._cpu.value.text = `${Math.round(cpuPercent)}%`;
         this._cpu.level.value = cpuPercent / 100;
         this._ram.value.text = `${formatBytes(ramUsed)} of ${formatBytes(ramTotal)}`;
@@ -78,12 +262,67 @@ export class MonitorView {
             this._temp.value.text = `${Math.round(tempCelsius)} °C`;
             this._temp.level.value = tempCelsius / HOT_CELSIUS;
         }
+        let anyTemp = false;
+        for (const {key} of TEMP_ITEMS) {
+            const entry = this._tempRow.tiles[key];
+            const celsius = temps?.[key] ?? null;
+            entry.tile.visible = celsius !== null;
+            if (celsius !== null) {
+                entry.value.text = `${Math.round(celsius)} °C`;
+                anyTemp = true;
+            }
+        }
+        this._tempRow.actor.visible = anyTemp;
+    }
+
+    _syncFanChips() {
+        const manual = this._fanState?.mode === 'manual';
+        this._fanAuto.checked = !manual;
+        this._fanManual.checked = manual;
+    }
+
+    _updateTargetLabel(rpm, minRpm, maxRpm) {
+        this._fanTargetLabel.text = `${rpm} RPM (${formatFanPercent(rpm, minRpm, maxRpm)})`;
+    }
+
+    _updateFan(state) {
+        this._fanState = state;
+        this._fanCard.visible = state.available;
+        if (!state.available)
+            return;
+
+        const {mode, rpm, minRpm, maxRpm, targetRpm, error} = state;
+        this._fanRpm.text = rpm !== null ? `${rpm} RPM` : '—';
+        this._fanLevel.value = rpm !== null ? rpmToFraction(rpm, minRpm, maxRpm) : 0;
+        this._fanMinLabel.text = `${minRpm} RPM`;
+        this._fanMaxLabel.text = `${maxRpm} RPM`;
+        this._syncFanChips();
+
+        const manual = mode === 'manual';
+        this._fanManualBox.visible = manual;
+        if (manual && !this._draggingFan) {
+            this._syncingFan = true;
+            try {
+                this._fanSlider.value = rpmToFraction(targetRpm, minRpm, maxRpm);
+                this._updateTargetLabel(targetRpm, minRpm, maxRpm);
+            } finally {
+                this._syncingFan = false;
+            }
+        }
+
+        this._fanNote.visible = !!error;
+        if (error)
+            this._fanNote.text = error;
     }
 
     destroy() {
         this.stop();
         this._sysStats.disconnect(this._updatedId);
         this._updatedId = 0;
+        if (this._fanControl && this._fanUpdatedId) {
+            this._fanControl.disconnect(this._fanUpdatedId);
+            this._fanUpdatedId = 0;
+        }
         this.actor.destroy();
     }
 }

@@ -118,8 +118,8 @@ function readCaptureIndicator(connector) {
     return null;
 }
 
-// Puts its child at a place in the top bar, wherever the centre box puts this. The child is as high
-// as the notch, which can be less than the bar is.
+// Puts its child at a place in the top bar, wherever the centre box puts this. The child matches
+// the notch band height (as Aurora Top Bar does), even when the theme bar is shorter.
 const Island = GObject.registerClass(
 class NotchbarIsland extends St.Widget {
     place(x, reserve, height = 0) {
@@ -158,6 +158,7 @@ export class Notch {
         this._liveIndicators = new Map();
         this._udevClient = null;
         this._udevSignalId = 0;
+        this._appliedPanelHeight = null;
 
         if (GUdev) {
             try {
@@ -346,9 +347,34 @@ export class Notch {
             this._read();
     }
 
+    _resetPanelHeight() {
+        if (this._appliedPanelHeight !== null) {
+            Main.panel.set_height(-1);
+            this._appliedPanelHeight = null;
+        }
+    }
+
+    _syncPanelHeight(minPanelHeight) {
+        if (this._topbar || !(minPanelHeight > 0)) {
+            this._resetPanelHeight();
+            return;
+        }
+        const target = Math.ceil(minPanelHeight - 1e-6);
+        if (target === this._appliedPanelHeight)
+            return;
+        if (this._appliedPanelHeight === null) {
+            const [, natural] = Main.panel.get_preferred_height(-1);
+            if (natural > target)
+                return;
+        }
+        Main.panel.set_height(target);
+        this._appliedPanelHeight = target;
+    }
+
     _detach(restoreDate = false) {
         const topbar = this._topbar;
         this._topbar = this._cutout = null;
+        this._resetPanelHeight();
         if (restoreDate)
             this._syncDatePosition(true);
         this._injections.clear();
@@ -385,12 +411,15 @@ export class Notch {
         this._lead.min_width_set = this._lead.natural_width_set = false;
         this._tail.min_width_set = this._tail.natural_width_set = false;
         if (!this._cutout) {
+            this._resetPanelHeight();
             this._move(Main.panel._rightBox, false);
             this._button.menu.setSourceAlignment(0.5);
             return;
         }
 
         const {geometry, panelWidth, workAreaOffset} = this._cutout;
+        const notchHeight = Math.ceil(geometry.minPanelHeight - 1e-6);
+        this._syncPanelHeight(notchHeight);
         const clock = this._topbar?._splitBox;
         this._move(this._island, true);
         if (!this._button.visible) {
@@ -416,7 +445,7 @@ export class Notch {
 
         // The date and time make room for the button themselves. Without them the island has to.
         this._island.place(start, clock ? 0 : 2 * Math.ceil(Math.max(middle - start, end - middle)),
-            Math.floor(geometry.top + geometry.height));
+            notchHeight);
         clock?.setGeometry(
             {...geometry, leftGap: geometry.left - start, rightGap: end - geometry.right},
             panelWidth, workAreaOffset);

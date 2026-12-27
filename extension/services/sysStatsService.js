@@ -8,6 +8,7 @@ import {
     parseNetDev,
     parseDefaultGateway,
     parseHwmonTemp,
+    summarizeTemperatures,
 } from './sysStatsParser.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
@@ -101,12 +102,12 @@ export class SysStatsService extends EventEmitter {
         this._sampling = true;
         const cancellable = this._cancellable;
         try {
-            const [stat, meminfo, netdev, routes, temp] = await Promise.all([
+            const [stat, meminfo, netdev, routes, tempSummary] = await Promise.all([
                 readText('/proc/stat', cancellable).catch(() => ''),
                 readText('/proc/meminfo', cancellable).catch(() => ''),
                 readText('/proc/net/dev', cancellable).catch(() => ''),
                 readText('/proc/net/route', cancellable).catch(() => ''),
-                this._readTemperature(cancellable).catch(() => null),
+                this._readTemperatures(cancellable).catch(() => ({tempCelsius: null, temps: {}})),
             ]);
             if (cancellable.is_cancelled())
                 return;
@@ -115,7 +116,8 @@ export class SysStatsService extends EventEmitter {
                 ...parseMeminfo(meminfo),
                 ...this._network(netdev),
                 localIp: localAddress(routes),
-                tempCelsius: temp,
+                tempCelsius: tempSummary.tempCelsius,
+                temps: tempSummary.temps,
             });
         } finally {
             this._sampling = false;
@@ -148,32 +150,44 @@ export class SysStatsService extends EventEmitter {
         };
     }
 
-    /** The hottest temp*_input reading across all hwmon devices, in °C. */
-    async _readTemperature(cancellable) {
+    /** Overall hottest temp*_input and per-component breakdown across hwmon devices. */
+    async _readTemperatures(cancellable) {
         const root = Gio.File.new_for_path('/sys/class/hwmon');
-        const temps = [];
+        const readings = [];
         for (const name of await this._listNames(root, cancellable)) {
             if (name.startsWith('hwmon'))
-                temps.push(...await this._hwmonTemps(root.get_child(name), cancellable));
+                readings.push(...await this._hwmonTemps(root.get_child(name), cancellable));
         }
-        return temps.length ? Math.max(...temps) : null;
+        return summarizeTemperatures(readings);
     }
 
     async _hwmonTemps(dir, cancellable) {
-        const temps = [];
-        for (const name of await this._listNames(dir, cancellable)) {
-            if (!/^temp\d+_input$/.test(name))
+        const names = await this._listNames(dir, cancellable);
+        const nameSet = new Set(names);
+        const hwmonName = nameSet.has('name')
+            ? await readText(dir.get_child('name').get_path(), cancellable).catch(() => '')
+            : '';
+        const readings = [];
+        for (const name of names) {
+            const match = /^(temp\d+)_input$/.exec(name);
+            if (!match)
                 continue;
             try {
-                const text = await readText(dir.get_child(name).get_path(), cancellable);
+                const labelFile = `${match[1]}_label`;
+                const [text, label] = await Promise.all([
+                    readText(dir.get_child(name).get_path(), cancellable),
+                    nameSet.has(labelFile)
+                        ? readText(dir.get_child(labelFile).get_path(), cancellable).catch(() => '')
+                        : Promise.resolve(''),
+                ]);
                 const celsius = parseHwmonTemp(text);
                 if (celsius !== null)
-                    temps.push(celsius);
+                    readings.push({hwmonName, label, celsius});
             } catch {
                 // A sensor that cannot be read is simply skipped.
             }
         }
-        return temps;
+        return readings;
     }
 
     async _listNames(dir, cancellable) {

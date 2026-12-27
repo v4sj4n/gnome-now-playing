@@ -11,6 +11,7 @@ import {Artwork} from './artwork.js';
 import {DeviceGreeting} from './deviceGreeting.js';
 import {Flight} from './flight.js';
 import {Hint} from './hint.js';
+import {LiquidDrop} from './liquidDrop.js';
 import {Notch} from './notch.js';
 import {Cover, Panel} from './panel.js';
 import {Players} from './players.js';
@@ -23,9 +24,11 @@ import {AgentAggregator} from './services/agentAggregator.js';
 import {ClipboardStore} from './services/clipboardStore.js';
 import {BluetoothDevices} from './services/bluetoothDevices.js';
 import {JoyCons} from './services/joycons.js';
+import {SIDES} from './services/joyconSettings.js';
 import {PolyDrop} from './services/polydrop.js';
 import {ProviderStats} from './services/providerStats.js';
 import {PomodoroTimer} from './services/pomodoroTimer.js';
+import {FanControlService} from './services/fanControlService.js';
 import {ShelfStore} from './services/shelfStore.js';
 import {SysStatsService} from './services/sysStatsService.js';
 import {WeatherService} from './services/weatherService.js';
@@ -63,6 +66,7 @@ export default class Notchbar extends Extension {
         this.weather = new WeatherService(this.settings);
         this.clipboard = new ClipboardStore(this.settings);
         this.sysStats = new SysStatsService();
+        this.fanControl = new FanControlService();
         this.aggregator = new AgentAggregator(this.settings);
         this.providers = new ProviderStats();
         this.shelf = new ShelfStore();
@@ -126,6 +130,7 @@ export default class Notchbar extends Extension {
             weather: this.weather,
             clipboard: this.clipboard,
             sysStats: this.sysStats,
+            fanControl: this.fanControl,
             aggregator: this.aggregator,
             providers: this.providers,
             shelf: this.shelf,
@@ -134,6 +139,10 @@ export default class Notchbar extends Extension {
         });
 
         this.flight = new Flight([this.lead, this.tail]);
+        this.liquidDrop = new LiquidDrop(this.button, this.gap, this.panel, {
+            wings: [this.lead, this.tail],
+            getPassengers: () => this._wingFlights(),
+        });
         this.greeting = new DeviceGreeting(this.button, this.gap);
         this._syncJoycons();
         this._syncBluetooth();
@@ -175,8 +184,10 @@ export default class Notchbar extends Extension {
             'notify::mapped', () => this._syncMotion(),
             this);
         this.gap.connectObject('notify::visible', () => {
-            if (!this.gap.visible)
+            if (!this.gap.visible) {
                 this.flight.reset();
+                this.liquidDrop.reset(false);
+            }
             this._syncTitle();
         }, this);
         this.settings.connectObject(
@@ -213,6 +224,22 @@ export default class Notchbar extends Extension {
         this.panel.sync();
     }
 
+    _joyconDevice(sides, name) {
+        return {
+            id: 'joycon',
+            name: name ?? (sides.length > 1 ? 'Joy-Cons' : 'Joy-Con'),
+            layers: sides.map(side => ({
+                name: side,
+                file: this.dir.get_child('icons').get_child(`joycon-${side}.png`),
+                size: 154,
+                width: 55,
+                height: 154,
+                shadow: true,
+                shine: true,
+            })),
+        };
+    }
+
     _syncJoycons() {
         if (this.settings.get_boolean('joycon-greeting') === !!this.joycons)
             return;
@@ -223,19 +250,16 @@ export default class Notchbar extends Extension {
         }
         this.joycons = new JoyCons();
         this.joycons.connect('connected', (_joycons, _arrived, connected) =>
-            this.greeting.greet({
-                id: 'joycon',
-                name: connected.length > 1 ? 'Joy-Cons' : 'Joy-Con',
-                layers: connected.map(side => ({
-                    name: side,
-                    file: this.dir.get_child('icons').get_child(`joycon-${side}.png`),
-                    size: 154,
-                    width: 55,
-                    height: 154,
-                    shadow: true,
-                    shine: true,
-                })),
-            }));
+            this.greeting.greet(this._joyconDevice(connected)));
+        this.joycons.connect('disconnected', (_joycons, removed, kept) => {
+            const shown = SIDES.filter(side => removed.includes(side) || kept.includes(side));
+            const name = removed.length > 1
+                ? 'Joy-Cons'
+                : kept.length
+                    ? `${removed[0] === 'left' ? 'Left' : 'Right'} Joy-Con`
+                    : 'Joy-Con';
+            this.greeting.farewell(this._joyconDevice(shown, name), kept);
+        });
     }
 
     _syncBluetooth() {
@@ -248,6 +272,7 @@ export default class Notchbar extends Extension {
         }
         this.bluetooth = new BluetoothDevices(this.settings);
         this.bluetooth.connect('connected', (_bluetooth, device) => this.greeting.greet(device));
+        this.bluetooth.connect('disconnected', (_bluetooth, device) => this.greeting.farewell(device));
     }
 
     // Shows what has just been dropped, on whichever tab the panel would have opened.
@@ -376,22 +401,27 @@ export default class Notchbar extends Extension {
         this._syncMotion();
     }
 
-    // Around the notch, both wings move into the popup as it opens, and come back as it closes.
-    _fly(open) {
+    _wingFlights() {
         if (!this.gap.visible)
-            return;
+            return [];
         const flights = [];
         const tab = PRIORITY_TABS[this._priority];
         if (tab) {
             const [lead, tail] = this.panel.landings(tab);
             const shown = wing => wing.find(actor => actor.visible);
-            flights.push({from: shown([this.cover.actor, this.aiIcon, this.statusIcon]), ...lead});
-            flights.push({from: shown([this.visualizer.actor, this.pillLabel]), ...tail});
+            flights.push({from: shown([this.cover.actor, this.aiIcon, this.statusIcon]), ...lead, side: -1});
+            flights.push({from: shown([this.visualizer.actor, this.pillLabel]), ...tail, side: 1});
         }
         if (this.dots.visible)
-            flights.push({from: this.dots});
-        const settings = St.Settings.get();
-        this.flight.fly(open, flights, this.button.mapped && settings.enable_animations && !settings.reduced_motion);
+            flights.push({from: this.dots, side: 1});
+        return flights;
+    }
+
+    // Around the notch, both wings hide on open and travel inside the liquid morph.
+    _fly() {
+        if (!this.gap.visible)
+            return;
+        this.liquidDrop.syncPassengers();
     }
 
     _syncMotion() {
@@ -527,6 +557,8 @@ export default class Notchbar extends Extension {
         this.bluetooth = null;
         this.greeting.destroy();
         this.greeting = null;
+        this.liquidDrop.destroy();
+        this.liquidDrop = null;
         this.flight.destroy();
         this.flight = null;
         this.shelfDrop.destroy();
@@ -574,6 +606,8 @@ export default class Notchbar extends Extension {
         this.weather = null;
         this.clipboard.destroy();
         this.clipboard = null;
+        this.fanControl.destroy();
+        this.fanControl = null;
         this.sysStats.destroy();
         this.sysStats = null;
         this.aggregator.destroy();

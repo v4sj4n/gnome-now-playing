@@ -53,25 +53,31 @@ class Part {
             x: (width - size * scale) / 2,
             y: (height - size * scale) / 2,
         });
+        this._desaturate = new Clutter.DesaturateEffect({factor: 0, enabled: false});
         this._gleam = new Gleam({enabled: false});
+        picture.add_effect(this._desaturate);
         picture.add_effect(this._gleam);
         this.actor.add_child(picture);
     }
 
     // `carried`: it brings its ground along.
-    place({x, y, angle, scale: size}, gleam, carried) {
+    place({x, y, angle, scale: size, opacity = 1, desaturate = 0}, gleam, carried) {
         const scale = this._scale;
         const top = (CARD.height - this._height) / 2;
         const left = CARD.width / 2 + x;
         this.actor.set_position((left - this._width / 2) * scale, (top + y) * scale);
         this.actor.rotation_angle_z = angle;
         this.actor.set_scale(size, size);
+        this.actor.opacity = Math.round(255 * opacity);
         // The higher it is, the wider and the fainter.
         const lift = carried ? 0 : Math.min(1, Math.abs(y) / 40);
         const ground = (CARD.height + this._height * size) / 2 + (carried ? y : 0);
         this.shadow.set_position(left * scale - this.shadow.width / 2, (ground + (carried ? -1 : 3)) * scale);
         this.shadow.scale_x = size * (1 + 0.4 * lift);
-        this.shadow.opacity = Math.round(255 * (1 - lift));
+        this.shadow.opacity = Math.round(255 * (1 - lift) * opacity);
+        this._desaturate.enabled = desaturate > 0.001;
+        if (this._desaturate.enabled)
+            this._desaturate.factor = desaturate;
         this._gleam.center = gleam === null || !this._shine ? null : (gleam - x) / (this._size * size);
     }
 }
@@ -92,20 +98,30 @@ export class DeviceGreeting {
 
     /** Presents a device. When it is on the card already, its new parts join it. */
     greet(device) {
+        this._present(device, [], false);
+    }
+
+    /** Animates a device disconnecting. `kept` names parts that stay connected on the card. */
+    farewell(device, kept = []) {
+        this._present(device, kept, true);
+    }
+
+    _present(device, kept, leaving) {
         if (Main.layoutManager.primaryMonitor?.inFullscreen || !this._button.mapped)
             return;
         // The panel is in the same place.
         if (this._button.menu.isOpen) {
-            this._pending = {device, time: GLib.get_monotonic_time()};
+            this._pending = {device, kept, leaving, time: GLib.get_monotonic_time()};
             return;
         }
 
         const names = device.layers.map(({name}) => name);
-        const same = this._device?.id === device.id && [...this._parts.keys()].every(name => names.includes(name));
+        const sameId = this._device?.id === device.id && !!this._device?.poses === !!device.poses;
+        const same = sameId && (leaving || [...this._parts.keys()].every(name => names.includes(name)));
         if (!same)
             this._build(device);
         this._device = device;
-        this._card.accessible_name = `${device.name} connected`;
+        this._card.accessible_name = `${device.name} ${leaving ? 'disconnected' : 'connected'}`;
         for (const layer of device.layers) {
             if (this._parts.has(layer.name))
                 continue;
@@ -114,7 +130,10 @@ export class DeviceGreeting {
             this._group.add_child(part.actor);
             this._group.insert_child_at_index(part.shadow, 0);
         }
-        this._motion.show(names);
+        if (leaving)
+            this._motion.leave(names, kept);
+        else
+            this._motion.show(names);
         this._draw();
     }
 
@@ -126,7 +145,7 @@ export class DeviceGreeting {
         const pending = this._pending;
         this._pending = null;
         if (pending && GLib.get_monotonic_time() - pending.time < PENDING_MAX_US)
-            this.greet(pending.device);
+            this._present(pending.device, pending.kept, pending.leaving);
     }
 
     _build(device) {

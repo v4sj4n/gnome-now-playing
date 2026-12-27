@@ -10,6 +10,7 @@ import {pickFiles} from '../services/filePicker.js';
 import {countLabel, transferStatus} from '../services/shelfRules.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
+const FILL = Clutter.ActorAlign.FILL;
 const START = Clutter.ActorAlign.START;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 const DEVICE_ICONS = {phone: 'phone-symbolic', tablet: 'tablet-symbolic', laptop: 'computer-symbolic'};
@@ -41,7 +42,7 @@ export class ShelfView {
         this._problem = '';
         this._cancellable = new Gio.Cancellable();
 
-        this.actor = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-shelf-view'});
+        this.actor = new St.BoxLayout({orientation: VERTICAL, y_expand: true, style_class: 'np-shelf-view'});
 
         this._empty = placeholder('folder-download-symbolic', 'Drag files onto the top bar button');
         this.actor.add_child(this._empty);
@@ -55,7 +56,8 @@ export class ShelfView {
         this._scroll.set_child(this._rows);
         this.actor.add_child(this._scroll);
 
-        const actions = new St.BoxLayout({style_class: 'np-card-row', x_align: Clutter.ActorAlign.FILL});
+        const actions = new St.BoxLayout({style_class: 'np-card-row'});
+        this._actions = actions;
         this.actor.add_child(actions);
         this._count = new St.Label({
             opacity: SECONDARY_OPACITY,
@@ -169,6 +171,10 @@ export class ShelfView {
         const empty = !items.length;
         this._empty.visible = empty;
         this._scroll.visible = !empty;
+        // An empty shelf is one group in the middle of the tab, with its button below the text.
+        this._count.visible = !empty;
+        this._actions.x_align = empty ? CENTER : FILL;
+        this.actor.y_align = empty ? CENTER : FILL;
         for (const action of [this._copy, this._move, this._clear])
             action.visible = !empty;
         if (empty && this._sharing)

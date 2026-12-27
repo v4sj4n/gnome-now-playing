@@ -88,3 +88,48 @@ export function parseHwmonTemp(text) {
         return null;
     return millidegrees / 1000;
 }
+
+/**
+ * Maps an hwmon device name and sensor label to one of the summary temperature
+ * buckets ('cpu', 'gpu', 'ssd', 'battery', 'wifi'), or null when the sensor
+ * does not belong in the breakdown row.
+ */
+export function classifyTempSensor(hwmonName, label) {
+    const dev = String(hwmonName ?? '').trim().toLowerCase();
+    const lbl = String(label ?? '').trim().toLowerCase();
+
+    if (dev === 'nvme' || /nand flash|\bssd\b|\bnvme\b/.test(lbl))
+        return 'ssd';
+    if (dev.includes('battery') || /^bat\d*$/.test(dev) || /^battery\b/.test(lbl))
+        return 'battery';
+    if (/^(iwlwifi|mt792|ath|rtw|wifi)/.test(dev) || /wi-?fi|\bwlan\b|wireless/.test(lbl))
+        return 'wifi';
+    if (/^(amdgpu|radeon|nouveau|xe)$/.test(dev) || /^gpu\b|^soc die tg/.test(lbl))
+        return 'gpu';
+    if (/^(coretemp|k10temp|zenpower|cpu_thermal)$/.test(dev) ||
+        /^cpu\b|^soc die t[ep]|package id|^tctl$|^tdie$/.test(lbl))
+        return 'cpu';
+    return null;
+}
+
+/**
+ * Aggregates raw {hwmonName, label, celsius} readings into the overall hottest
+ * temperature and a per-component maximum breakdown for the Monitor tab row.
+ */
+export function summarizeTemperatures(readings) {
+    let maxAll = null;
+    const temps = {cpu: null, gpu: null, ssd: null, battery: null, wifi: null};
+
+    for (const reading of readings ?? []) {
+        const celsius = reading?.celsius;
+        if (!Number.isFinite(celsius))
+            continue;
+        if (maxAll === null || celsius > maxAll)
+            maxAll = celsius;
+        const category = classifyTempSensor(reading.hwmonName, reading.label);
+        if (category && (temps[category] === null || celsius > temps[category]))
+            temps[category] = celsius;
+    }
+
+    return {tempCelsius: maxAll, temps};
+}

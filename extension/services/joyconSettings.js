@@ -27,3 +27,8 @@ export function newlyConnected(before, after) {
     return [...after].filter(([address, {lastSeen}]) => lastSeen > (before.get(address)?.lastSeen ?? 0))
         .map(([, {side}]) => side);
 }
+
+/** The sides that have disconnected between two readings of the live state. */
+export function newlyDisconnected(before, after) {
+    return before.filter(side => !after.includes(side));
+}

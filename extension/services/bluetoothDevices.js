@@ -19,9 +19,10 @@ const COLOR_TIMEOUT_MS = 3000;
 const MAX_FILES = 200;
 
 /**
- * Tells when a Bluetooth device connects whose looks are in ~/.local/share/notchbar/devices. Emits
- * 'connected' with what DeviceGreeting takes. The colour comes from the device, when it can tell, and
- * is remembered in the settings.
+ * Tells when a Bluetooth device connects or disconnects whose looks are in
+ * ~/.local/share/notchbar/devices. Emits 'connected' and 'disconnected' with what DeviceGreeting
+ * takes. The colour comes from the device when it connects and can tell, and is remembered in the
+ * settings.
  */
 export class BluetoothDevices extends EventEmitter {
     constructor(settings) {
@@ -29,12 +30,15 @@ export class BluetoothDevices extends EventEmitter {
         this._settings = settings;
         this._cancellable = new Gio.Cancellable();
         this._greeted = new Map();
+        this._departed = new Map();
         this._folder = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(), 'notchbar', 'devices']));
         // Only changes are announced, so what is connected already stays quiet.
         this._signal = Gio.DBus.system.signal_subscribe('org.bluez', 'org.freedesktop.DBus.Properties',
             'PropertiesChanged', null, DEVICE, Gio.DBusSignalFlags.NONE, (_bus, _sender, path, _iface, _name, args) => {
-                if (args.get_child_value(1).lookup_value('Connected', null)?.get_boolean())
-                    this._onConnected(path).catch(error => this._report(error));
+                const connected = args.get_child_value(1).lookup_value('Connected', null);
+                if (!connected)
+                    return;
+                this._onChanged(path, connected.get_boolean()).catch(error => this._report(error));
             });
     }
 
@@ -49,11 +53,12 @@ export class BluetoothDevices extends EventEmitter {
             logError(error, 'Notchbar: Bluetooth device');
     }
 
-    async _onConnected(path) {
+    async _onChanged(path, connected) {
+        const seen = connected ? this._greeted : this._departed;
         const now = GLib.get_monotonic_time();
-        if (now - (this._greeted.get(path) ?? -Infinity) < REPEAT_US)
+        if (now - (seen.get(path) ?? -Infinity) < REPEAT_US)
             return;
-        this._greeted.set(path, now);
+        seen.set(path, now);
 
         const [profiles, reply] = await Promise.all([
             this._loadProfiles(),
@@ -66,12 +71,16 @@ export class BluetoothDevices extends EventEmitter {
         if (!profile)
             return;
 
-        const color = pickColor(profile, await this._color(profile, path, address, uuids ?? []));
+        // Only ask a live device for its colour; disconnecting devices use the remembered one.
+        const reported = connected
+            ? await this._color(profile, path, address, uuids ?? [])
+            : this._settings.get_value('device-colors').deepUnpack()[address];
+        const color = pickColor(profile, reported);
         if (this._cancellable.is_cancelled())
             return;
         const {layers, poses} = describeDevice(profile, color);
         const pictures = this._folder.get_child(profile.folder).get_child(color);
-        this.emit('connected', {
+        this.emit(connected ? 'connected' : 'disconnected', {
             id: `${address}-${color}`,
             name: alias ?? name,
             layers: layers.map(layer => ({...layer, file: pictures.get_child(`${layer.name}.png`)})),

@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {SECONDARY_OPACITY, Cover, WavySlider, button, clock, mode, placeholder, sensitive} from '../panel.js';
+import {SECONDARY_OPACITY, Cover, WavySlider, button, clickable, clock, mode, placeholder, sensitive} from '../panel.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
@@ -48,6 +48,7 @@ export class MediaView {
             this._panel.closeMenu();
             this._players.current?.raise();
         });
+        clickable(this.open);
         header.add_child(this.open);
 
         this._labels = new St.BoxLayout({orientation: VERTICAL, y_align: CENTER, x_expand: true});

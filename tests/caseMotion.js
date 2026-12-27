@@ -29,9 +29,9 @@ const POSES = {
 };
 const PARTS = ['case', 'left', 'right', 'front'];
 
-function play(events = {}, still = false) {
+function play(events = {}, still = false, method = 'show') {
     const motion = new CaseMotion(POSES, still);
-    motion.show(PARTS);
+    motion[method](PARTS);
     const due = Object.entries(events).map(([time, act]) => [Number(time), act]);
     const frames = [];
     for (let time = 0; time < 12; time += 1 / 240) {
@@ -107,6 +107,41 @@ test('the light comes when they are out, and it does not take long', () => {
 
 test('without motion it only fades, with the buds out', () => {
     ok(play({}, true).every(frame => frame.card.y === 0 && near(frame.left, POSES.left.out)), 'moves');
+});
+
+test('disconnecting earbuds starts out, tucks them back in and fades without gleaming', () => {
+    const frames = play({}, false, 'leave');
+    ok(frames.every(frame => frame.gleam === null), 'gleams on disconnect');
+    ok(near(frames[0].left, {...POSES.left.out, y: POSES.left.out.y - 46}, 2), `did not start out: ${JSON.stringify(frames[0].left)}`);
+    const last = frames.at(-1);
+    ok(near(last.case, POSES.case.seat, 4), `case at ${JSON.stringify(last.case)}`);
+    ok(Math.abs(last.left.x + 26) < 4 && Math.abs(last.right.x - 26) < 4, `buds did not tuck: ${last.left.x}, ${last.right.x}`);
+    ok(last.card.opacity < 0.25, `card did not fade: ${last.card.opacity}`);
+    ok(last.case.desaturate > 0.85, `did not desaturate: ${last.case.desaturate}`);
+    ok(last.time < 2.2, `takes ${last.time}`);
+    frames.slice(1).forEach((b, i) => {
+        const a = frames[i];
+        ok(Math.abs(a.card.y - b.card.y) < 12, `card jumped at ${b.time}`);
+        for (const name of PARTS)
+            ok(near(a[name], b[name], 5), `${name} jumped at ${b.time}`);
+    });
+});
+
+test('disconnecting while buds rise tucks them smoothly without jumps', () => {
+    const frames = play({0.65: m => m.leave()});
+    ok(frames.at(-1).card.opacity < 0.2, 'did not fade');
+    frames.slice(1).forEach((b, i) => {
+        const a = frames[i];
+        ok(Math.abs(a.card.y - b.card.y) < 12, `card jumped at ${b.time}`);
+        for (const name of PARTS)
+            ok(near(a[name], b[name], 5), `${name} jumped at ${b.time}`);
+    });
+});
+
+test('without motion, disconnecting only fades with buds seated', () => {
+    const frames = play({}, true, 'leave');
+    ok(frames.every(frame => frame.card.y === 0 && near(frame.case, POSES.case.seat)), 'moved');
+    ok(frames.at(-1).card.opacity === 0, 'did not fade');
 });
 
 if (failures)

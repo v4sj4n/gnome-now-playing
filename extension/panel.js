@@ -215,6 +215,12 @@ export class Cover {
     }
 }
 
+/** Shows the hand over what can be clicked. */
+export function clickable(actor) {
+    actor.set_cursor_type(Clutter.CursorType.POINTER);
+    return actor;
+}
+
 /** A button styled by the shell theme; `style` is a list of its classes. */
 export function button(name, action, style = 'icon-button flat', child = new St.Icon()) {
     const actor = new St.Button({
@@ -226,7 +232,7 @@ export function button(name, action, style = 'icon-button flat', child = new St.
         child,
     });
     actor.connect('clicked', () => action());
-    return actor;
+    return clickable(actor);
 }
 
 export function sensitive(actor, enabled) {
@@ -280,6 +286,7 @@ export class Panel extends EventEmitter {
         this._activeTab = 'media';
         this._views = new Map();
         this._tabButtons = new Map();
+        this._surfaceHidden = false;
         this._destroyed = false;
 
         menu.actor.reactive = true;
@@ -293,6 +300,7 @@ export class Panel extends EventEmitter {
         global.stage.add_child(this._themeProbe);
 
         const box = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-content'});
+        this._contentActor = box;
         menu.box.add_child(box);
 
         const tabBar = new St.BoxLayout({style_class: 'np-tabbar', x_expand: true});
@@ -325,6 +333,7 @@ export class Panel extends EventEmitter {
                 toggle_mode: true,
                 child: tabContent(tab),
             });
+            clickable(button);
             button.connect('clicked', () => this.setTab(tab.name));
             tabBar.add_child(button);
             this._tabButtons.set(tab.name, button);
@@ -351,6 +360,33 @@ export class Panel extends EventEmitter {
 
     get activeTab() {
         return this._activeTab;
+    }
+
+    get contentActor() {
+        return this._contentActor;
+    }
+
+    /** Hides or restores the popup's own box surface while the liquid backdrop renders it. */
+    setSurfaceHidden(hidden) {
+        if (this._surfaceHidden === hidden || this._destroyed)
+            return;
+        this._surfaceHidden = hidden;
+        this._syncBackground();
+    }
+
+    /** Theme colours, border width and corner radius of the popup box in logical pixels. */
+    getSurfaceStyle() {
+        const node = this._themeProbe.get_theme_node();
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        const rgba = ({red, green, blue, alpha}) => [red / 255, green / 255, blue / 255, alpha / 255];
+        const borderWidth = node.get_border_width(St.Side.TOP) / scale;
+        const radius = node.get_border_radius(St.Corner.TOPLEFT) / scale;
+        return {
+            bg: rgba(node.get_background_color()),
+            border: rgba(node.get_border_color(St.Side.TOP)),
+            borderWidth: Number.isFinite(borderWidth) ? borderWidth : 1,
+            radius: Number.isFinite(radius) && radius > 0 ? radius : 16,
+        };
     }
 
     /** Where the two wings of the notch belong in here: [left, right]. */
@@ -415,6 +451,13 @@ export class Panel extends EventEmitter {
     _syncBackground() {
         const node = this._themeProbe.get_theme_node();
         const css = ({red, green, blue, alpha}) => `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
+        if (this._surfaceHidden) {
+            this._menu.box.style = `color: ${css(node.get_foreground_color())} !important; ` +
+                'background-color: transparent !important; ' +
+                'border-color: transparent !important; ' +
+                'box-shadow: none !important;';
+            return;
+        }
         this._menu.box.style = `color: ${css(node.get_foreground_color())} !important; ` +
             `background-color: ${css(node.get_background_color())} !important; ` +
             `border-color: ${css(node.get_border_color(St.Side.TOP))} !important;`;
