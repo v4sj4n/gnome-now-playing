@@ -2,13 +2,14 @@ UUID := notchbar@vasjan.com
 PREFIX ?= /usr
 DESTDIR ?=
 EXTENSIONS := $(DESTDIR)$(PREFIX)/share/gnome-shell/extensions
-FILES := $(wildcard extension/*.js extension/tabs/*.js extension/services/*.js extension/icons/*.svg extension/icons/*.png) \
+FILES := $(wildcard extension/*.js extension/tabs/*.js extension/ui/*.js extension/services/*.js extension/icons/*.svg extension/icons/*.png) \
          extension/metadata.json extension/stylesheet.css LICENSE NOTICE
 SCHEMAS := extension/schemas/org.gnome.shell.extensions.notchbar.gschema.xml extension/schemas/gschemas.compiled
 TESTS := $(wildcard tests/*.js)
 # Files that live inside extension/ and keep their relative layout in the zip
 # and on install; LICENSE and NOTICE sit at the repository root.
 EXT_FILES := $(filter extension/%,$(FILES) $(SCHEMAS))
+ZIP_FILES := $(patsubst extension/%,%,$(filter-out %.compiled,$(EXT_FILES)))
 
 # Old files are unlinked, not overwritten: a running shell has the compiled schema mapped into
 # memory, and crashes when it changes under it.
@@ -27,8 +28,11 @@ zip: $(UUID).shell-extension.zip
 
 $(UUID).shell-extension.zip: $(FILES) $(SCHEMAS)
 	rm -f $@
-	cd extension && zip -q ../$@ $(patsubst extension/%,%,$(filter-out %.compiled,$(EXT_FILES)))
-	zip -qj $@ LICENSE NOTICE
+	@if command -v zip >/dev/null; then \
+		(cd extension && zip -q ../$@ $(ZIP_FILES)) && zip -qj $@ LICENSE NOTICE; \
+	else \
+		bsdtar --format zip -cf $@ LICENSE NOTICE -C extension $(ZIP_FILES); \
+	fi
 
 extension/schemas/gschemas.compiled: $(filter %.xml,$(SCHEMAS))
 	glib-compile-schemas --strict extension/schemas

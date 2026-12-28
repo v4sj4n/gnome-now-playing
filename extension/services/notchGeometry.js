@@ -11,6 +11,10 @@ const PILL_GLOW_GAP = 1;
 const PILL_TRANSPARENT_BORDER = 3;
 const INDICATOR_DOT_GAP = 1;
 const FALLBACK_NOTCH_ASPECT = 5;
+// Matches the logical width of a MacBook notch (368 physical px at 2x scale).
+export const EMULATED_NOTCH_WIDTH = 184;
+const EMULATED_NOTCH_MAX_RATIO = 0.4;
+const EMULATED_NOTCH_MIN_WIDTH = 80;
 
 const INDICATOR_STATES = new Set(['off', 'camera', 'mic', 'both']);
 const INDICATOR_STYLES = new Set(['none', 'dot', 'outline', 'bar']);
@@ -215,4 +219,48 @@ export function applyIndicatorKeepout(cutoutProj, indicator) {
         rightGap = dotActorGap;
     }
     return {...cutoutProj, left, right, leftGap, rightGap};
+}
+
+/**
+ * Compute a centered emulated notch geometry for a monitor without a physical
+ * camera cutout, matching the shape returned by `projectCutout`.
+ */
+export function computeEmulatedCutout(monitorWidth, panelHeight, {
+    width = EMULATED_NOTCH_WIDTH,
+    maxWidthRatio = EMULATED_NOTCH_MAX_RATIO,
+    minWidth = EMULATED_NOTCH_MIN_WIDTH,
+} = {}) {
+    if (!Number.isFinite(monitorWidth) || monitorWidth <= 0 ||
+        !Number.isFinite(panelHeight) || panelHeight <= 0 ||
+        !Number.isFinite(width) || width <= 0)
+        return null;
+
+    const maxAllowed = Math.floor(monitorWidth * maxWidthRatio);
+    const clampedWidth = Math.round(Math.min(Math.max(width, Math.min(minWidth, maxAllowed)), maxAllowed));
+    if (clampedWidth <= 0)
+        return null;
+
+    const height = Math.ceil(panelHeight - 1e-6);
+    const left = Math.round((monitorWidth - clampedWidth) / 2);
+    const right = left + clampedWidth;
+    return {
+        left,
+        right,
+        center: (left + right) / 2,
+        width: clampedWidth,
+        top: 0,
+        height,
+        notchHeight: height,
+        minPanelHeight: height,
+        scale: 1,
+        scaleY: 1,
+        leftGap: 0,
+        rightGap: 0,
+        emulated: true,
+    };
+}
+
+/** Whether extra-display notches should be active given Notchbar and Veme state. */
+export function shouldShowExtraDisplayNotch({enabled, wrapNotch = true, vemeActive, vemeExtraTopBar}) {
+    return Boolean(enabled && wrapNotch && vemeActive && vemeExtraTopBar);
 }

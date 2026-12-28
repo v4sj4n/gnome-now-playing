@@ -8,12 +8,25 @@ const SLIDE = 16;
 
 // The title under the notch, while the pointer is on a button that wraps around it.
 export class Hint {
-    constructor(settings, button, gap) {
-        Object.assign(this, {_settings: settings, _button: button, _gap: gap, _shown: false});
+    constructor(settings, button, gap, {
+        getPanelBox = () => Main.layoutManager.panelBox,
+        getMonitor = () => Main.layoutManager.primaryMonitor,
+    } = {}) {
+        Object.assign(this, {
+            _settings: settings,
+            _button: button,
+            _gap: gap,
+            _getPanelBox: getPanelBox,
+            _getMonitor: getMonitor,
+            _shown: false,
+        });
         this._title = new Title({style_class: 'np-hint-title'});
         this.actor = new St.Bin({style_class: 'dash-label np-hint', child: this._title, visible: false, opacity: 0});
         // Behind the bar, so that it slides out from under it.
-        Main.uiGroup.insert_child_below(this.actor, Main.layoutManager.panelBox);
+        let sibling = getPanelBox();
+        while (sibling && sibling.get_parent() !== Main.uiGroup)
+            sibling = sibling.get_parent();
+        Main.uiGroup.insert_child_below(this.actor, sibling ?? Main.layoutManager.panelBox);
         button.connect('notify::hover', () => this._sync());
         button.menu.connect('open-state-changed', () => this._sync());
         gap.connect('notify::mapped', () => this._sync());
@@ -27,13 +40,21 @@ export class Hint {
     }
 
     _place() {
-        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
+        const panelBox = this._getPanelBox() ?? Main.layoutManager.panelBox;
+        const monitor = this._getMonitor() ?? Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+        const [, barY] = panelBox.get_transformed_position();
+        const [, barHeight] = panelBox.get_transformed_size();
+        const barBottom = Number.isFinite(barHeight) && barHeight > 0
+            ? barY + barHeight
+            : panelBox.y + panelBox.height;
         const [x] = this._gap.get_transformed_position();
         const [, btnY] = this._button.get_transformed_position();
         const [, btnHeight] = this._button.get_transformed_size();
         const [, width] = this.actor.get_preferred_width(-1);
         const start = Math.round(x + (this._gap.width - width) / 2);
-        const y = Math.max(panelBox.y + panelBox.height, Math.round(btnY + btnHeight));
+        const y = Math.max(barBottom, Math.round(btnY + btnHeight));
         this.actor.set_position(
             Math.clamp(start, monitor.x, monitor.x + monitor.width - width), y);
     }

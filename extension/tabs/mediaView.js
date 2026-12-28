@@ -4,7 +4,9 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {SECONDARY_OPACITY, Cover, WavySlider, button, clickable, clock, mode, placeholder, sensitive} from '../panel.js';
+import {Cover} from '../ui/cover.js';
+import {WavySlider} from '../ui/wavySlider.js';
+import {SECONDARY_OPACITY, button, clickable, clock, mode, placeholder, sensitive} from '../ui/controls.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
@@ -127,6 +129,12 @@ export class MediaView {
         row.add_child(this._times);
         this._player.add_child(row);
         this._timesRow = row;
+    }
+
+    landings(tab) {
+        if (tab === 'media' && this.hasTrack)
+            return [{to: this.cover.actor, same: true}, {to: this.controls}];
+        return null;
     }
 
     get hasTrack() {

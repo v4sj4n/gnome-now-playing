@@ -13,6 +13,7 @@ import {
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async', 'enumerate_children_finish');
+Gio._promisify(Gio.File.prototype, 'query_filesystem_info_async', 'query_filesystem_info_finish');
 Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async', 'next_files_finish');
 
 const INTERVAL_MS = 2000;
@@ -47,19 +48,19 @@ function localAddress(routes) {
 }
 
 /**
- * CPU, RAM, network and temperature stats read asynchronously from /proc and
- * /sys/class/hwmon. Polls only while started: start() when the Monitor tab opens,
- * stop() when it closes or the panel hides, so a collapsed hub costs nothing. Emits
- * 'updated' with {cpuPercent, ramUsed, ramTotal, netUp, netDown, localIp, tempCelsius};
- * network rates are bytes per second, localIp is null when offline and tempCelsius is
- * null when no sensor read succeeded.
+ * CPU, RAM, storage, network and temperature stats read asynchronously from /proc and
+ * /sys/class/hwmon. Home and Monitor share one poller across all displays.
+ * The last visible consumer stops it when the panel hides. Emits
+ * 'updated' with {cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, netUp, netDown, localIp,
+ * tempCelsius, temps}; network rates are bytes per second, localIp is null when offline,
+ * diskTotal is 0 when it is unknown and tempCelsius is null when no sensor read succeeded.
  */
 export class SysStatsService extends EventEmitter {
     constructor() {
         super();
         this._timerId = 0;
         this._cancellable = null;
-        this._sampling = false;
+        this._consumers = new Set();
         this._prevCpu = null;
         this._prevNet = null;
         this._prevNetAt = 0;
@@ -69,7 +70,8 @@ export class SysStatsService extends EventEmitter {
         return this._timerId !== 0;
     }
 
-    start() {
+    start(consumer) {
+        this._consumers.add(consumer);
         if (this.active)
             return;
         this._cancellable = new Gio.Cancellable();
@@ -80,7 +82,10 @@ export class SysStatsService extends EventEmitter {
         });
     }
 
-    stop() {
+    stop(consumer) {
+        this._consumers.delete(consumer);
+        if (this._consumers.size)
+            return;
         if (this._timerId) {
             GLib.source_remove(this._timerId);
             this._timerId = 0;
@@ -92,35 +97,39 @@ export class SysStatsService extends EventEmitter {
     }
 
     destroy() {
+        this._consumers.clear();
         this.stop();
         this.disconnectAll();
     }
 
     async _sample() {
-        if (this._sampling || !this._cancellable)
+        if (!this._cancellable || this._sampling === this._cancellable)
             return;
-        this._sampling = true;
+        this._sampling = this._cancellable;
         const cancellable = this._cancellable;
         try {
-            const [stat, meminfo, netdev, routes, tempSummary] = await Promise.all([
+            const [stat, meminfo, netdev, routes, tempSummary, storage] = await Promise.all([
                 readText('/proc/stat', cancellable).catch(() => ''),
                 readText('/proc/meminfo', cancellable).catch(() => ''),
                 readText('/proc/net/dev', cancellable).catch(() => ''),
                 readText('/proc/net/route', cancellable).catch(() => ''),
                 this._readTemperatures(cancellable).catch(() => ({tempCelsius: null, temps: {}})),
+                this._readStorage(cancellable).catch(() => ({diskUsed: 0, diskTotal: 0})),
             ]);
             if (cancellable.is_cancelled())
                 return;
             this.emit('updated', {
                 cpuPercent: this._cpuPercent(stat),
                 ...parseMeminfo(meminfo),
+                ...storage,
                 ...this._network(netdev),
                 localIp: localAddress(routes),
                 tempCelsius: tempSummary.tempCelsius,
                 temps: tempSummary.temps,
             });
         } finally {
-            this._sampling = false;
+            if (this._sampling === cancellable)
+                this._sampling = null;
         }
     }
 
@@ -148,6 +157,15 @@ export class SysStatsService extends EventEmitter {
             netUp: Math.max(0, (up - previous.up) / elapsed),
             netDown: Math.max(0, (down - previous.down) / elapsed),
         };
+    }
+
+    /** Of the file system with the home directory, which is what fills up. */
+    async _readStorage(cancellable) {
+        const info = await Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info_async(
+            'filesystem::size,filesystem::free', GLib.PRIORITY_DEFAULT, cancellable);
+        const diskTotal = info.get_attribute_uint64('filesystem::size');
+        const free = info.get_attribute_uint64('filesystem::free');
+        return {diskTotal, diskUsed: Math.max(0, diskTotal - free)};
     }
 
     /** Overall hottest temp*_input and per-component breakdown across hwmon devices. */

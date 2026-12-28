@@ -5,7 +5,7 @@ import St from 'gi://St';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
 
-import {SECONDARY_OPACITY, button, placeholder} from '../panel.js';
+import {SECONDARY_OPACITY, button, placeholder} from '../ui/controls.js';
 import {formatElapsedMinutes} from '../services/pillPriority.js';
 import {formatReset, formatTokens} from '../services/t3code.js';
 

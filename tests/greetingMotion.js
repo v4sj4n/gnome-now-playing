@@ -1,5 +1,5 @@
 import System from 'system';
-import {CARD, GreetingMotion, Spring} from '../extension/services/greetingMotion.js';
+import {CARD, GreetingMotion, Spring, canPairDevices, combineDevices, pairLayout} from '../extension/services/greetingMotion.js';
 
 // Tests for the pure motion of the device card in extension/services/greetingMotion.js.
 
@@ -208,6 +208,104 @@ test('reconnecting while leaving brings both back docked and gleaming', () => {
     ok(lit, 'never gleamed after reconnect');
     ok(Math.abs(lit.poses.right.x - lit.poses.left.x - WIDTH - 1) < 0.5, 'did not redock');
     ok(lit.poses.left.opacity > 0.99 && lit.poses.right.opacity > 0.99, 'stayed faded');
+});
+
+const KB = {id: 'kb', name: 'MX KEYS S', layers: [{name: 'device', width: 224, height: 69, size: 224, shadow: true, shine: true}], poses: null};
+const MS = {id: 'ms', name: 'MX Master 3S', layers: [{name: 'device', width: 90, height: 133, size: 133, shadow: true, shine: true}], poses: null};
+const COMBO_SIZES = {kb: {width: 224, height: 69}, ms: {width: 90, height: 133}};
+
+test('canPairDevices and combineDevices put the wider device on the left', () => {
+    ok(canPairDevices(KB, MS), 'should pair keyboard and mouse');
+    ok(canPairDevices(MS, KB), 'should pair mouse and keyboard');
+    ok(!canPairDevices(KB, KB), 'should not pair a device with itself');
+    ok(!canPairDevices(KB, {...MS, id: 'joycon'}), 'should not pair with joycon');
+    ok(!canPairDevices(KB, {...MS, poses: {}}), 'should not pair with cased earbuds');
+    const paired = combineDevices(MS, KB);
+    ok(paired.paired, 'should mark combined device as paired');
+    ok(paired.layers[0].name === 'kb' && paired.layers[1].name === 'ms', 'keyboard must sit on the left');
+    ok(paired.id === combineDevices(KB, MS).id, 'pair id should be order-independent');
+});
+
+test('pairLayout preserves identical sizes and fits mixed keyboard and mouse inside the card', () => {
+    const joycons = pairLayout([{width: 55, height: 154}, {width: 55, height: 154}], 1);
+    ok(joycons[0].scale === 1 && joycons[1].scale === 1, 'joycons stay at scale 1');
+    ok(joycons[0].x === -28 && joycons[1].x === 28, `joycons at ${joycons[0].x}, ${joycons[1].x}`);
+
+    const combo = pairLayout([COMBO_SIZES.kb, COMBO_SIZES.ms], 10);
+    const [kb, ms] = combo;
+    ok(Math.abs(kb.height - ms.height) < 0.1, `heights should match: ${kb.height} vs ${ms.height}`);
+    const kbRight = kb.x + kb.width / 2;
+    const msLeft = ms.x - ms.width / 2;
+    ok(Math.abs((msLeft - kbRight) - 10) < 0.1, `gap should be 10px: ${msLeft - kbRight}`);
+    ok(kb.x - kb.width / 2 >= -CARD.width / 2 && ms.x + ms.width / 2 <= CARD.width / 2, 'must stay inside card');
+});
+
+function playCombo(events, still = false, frame = 1 / 240) {
+    const motion = new GreetingMotion(224, still, 69, {device: COMBO_SIZES.kb});
+    const due = Object.entries(events).map(([time, act]) => [Number(time), act]).sort((a, b) => a[0] - b[0]);
+    const frames = [];
+    const names = new Set();
+    for (let time = 0; time < 12; time += frame) {
+        while (due.length && due[0][0] <= time)
+            due.shift()[1](motion, names);
+        motion.advance(frame);
+        frames.push({
+            time,
+            card: motion.card,
+            gleam: motion.gleam,
+            poses: Object.fromEntries([...names].map(n => [n, motion.pose(n)])),
+        });
+        if (motion.finished && !due.length)
+            return frames;
+    }
+    throw new Error('combo never ends');
+}
+
+test('keyboard then mouse within 3s smoothly docks together and gleams', () => {
+    const frames = playCombo({
+        0: (m, names) => {
+            names.add('device');
+            m.show(['device'], {device: COMBO_SIZES.kb});
+        },
+        1.2: (m, names) => {
+            names.delete('device');
+            names.add('kb');
+            names.add('ms');
+            m.renamePart('device', 'kb');
+            m.show(['kb', 'ms'], COMBO_SIZES);
+        },
+    });
+    const lit = frames.findLast(({gleam}) => gleam !== null);
+    ok(lit && lit.poses.kb && lit.poses.ms, 'combo never gleamed');
+    const [expectedKb, expectedMs] = pairLayout([COMBO_SIZES.kb, COMBO_SIZES.ms], 10);
+    ok(Math.abs(lit.poses.kb.x - expectedKb.x) < 0.5 && Math.abs(lit.poses.ms.x - expectedMs.x) < 0.5,
+        `combo positions off: kb=${lit.poses.kb.x} ms=${lit.poses.ms.x}`);
+    ok(Math.abs(lit.poses.kb.scale - expectedKb.scale) < 0.02 && Math.abs(lit.poses.ms.scale - expectedMs.scale) < 0.02,
+        `combo scales off: kb=${lit.poses.kb.scale} ms=${lit.poses.ms.scale}`);
+    // Verify no jump when keyboard upgrades in-place to the paired card.
+    const upgradeIdx = frames.findIndex(f => f.poses.kb && f.poses.ms);
+    ok(upgradeIdx > 1, 'upgrade frame missing');
+    const before = frames[upgradeIdx - 1].poses.device;
+    const after = frames[upgradeIdx].poses.kb;
+    ok(Math.abs(after.x - before.x) < 2.5 && Math.abs(after.scale - before.scale) < 0.05,
+        `keyboard jumped on upgrade: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+});
+
+test('paired keyboard and mouse disconnecting together uncouple cleanly without gleaming', () => {
+    const motion = new GreetingMotion(224, false, 69, COMBO_SIZES);
+    motion.leave(['kb', 'ms'], [], COMBO_SIZES);
+    const frames = [];
+    for (let t = 0; t < 6; t += 1 / 60) {
+        motion.advance(1 / 60);
+        frames.push({t, gleam: motion.gleam, kb: motion.pose('kb'), ms: motion.pose('ms')});
+        if (motion.finished)
+            break;
+    }
+    ok(frames.every(f => f.gleam === null), 'should not gleam on disconnect');
+    const last = frames.at(-1);
+    ok(last.kb.desaturate > 0.9 && last.ms.desaturate > 0.9, 'both should desaturate');
+    ok(last.kb.opacity < 0.25 && last.ms.opacity < 0.25, 'both should fade out');
+    ok(last.kb.x < -25 && last.ms.x > 85, `should separate: kb=${last.kb.x} ms=${last.ms.x}`);
 });
 
 if (failures)

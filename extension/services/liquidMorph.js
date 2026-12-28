@@ -4,6 +4,10 @@
 // The liquid is two shapes, the root (the notch and its wings) and the body (a drop that
 // becomes the dropdown), which the shader in liquidDrop.js melts together. How far apart
 // they still hold on to each other is `tension`; the neck between them comes out of that.
+//
+// A button in the bar stays, and only a drop leaves it. But all of a notch falls (`whole`): the
+// body is then the notch itself, and the root is only what it still clings to. That is the lower
+// edge of the camera, or the edge of the screen on a display without one.
 
 // The longest step that the springs are stable and exact enough with.
 const STEP = 1 / 240;
@@ -18,6 +22,19 @@ const HANG = 21;
 const TENSION = 74;
 // How much of the root is left when open. It then hides behind the real notch.
 const ROOT_LIFT = 14;
+
+// When all of the notch falls. The corners of the notch, as in stylesheet.css.
+const PILL_RADIUS = 15;
+// How far it reaches beyond the edge of the screen at rest, so that only its lower corners show.
+const PILL_OVERHANG = 20;
+const PILL_HANG = 12;
+const PILL_TENSION = 96;
+// To a camera it is not as far.
+const CAMERA_TENSION = 48;
+// How far what clings to the edge of the screen hangs down.
+const PILL_CLING = 9;
+// Half of the width of the neck, and of what it hangs on, before it breaks.
+const PILL_NECK = 26;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const mix = (from, to, t) => from + (to - from) * t;
@@ -91,6 +108,8 @@ export class FrameTime {
 export class LiquidMorph {
     constructor() {
         this._goal = 0;
+        /** Whether all of the notch falls, rather than a drop out of it. */
+        this.whole = false;
         this._springs = {
             // The wings: 0 is spread out, 1 is drained into the notch.
             drain: new Spring(0, 0.34, 1),
@@ -160,7 +179,9 @@ export class LiquidMorph {
         if (this._goal) {
             drain.target = 1;
             drop.target = 1;
-            width.target = height.target = smoothstep(0.25, 0.9, drop.value);
+            // All of the notch first has to come loose, which takes longer than a drop.
+            width.target = height.target = this.whole
+                ? smoothstep(0.5, 0.98, drop.value) : smoothstep(0.25, 0.9, drop.value);
         } else {
             width.target = height.target = 0;
             drop.target = smoothstep(0.02, 0.62, Math.max(width.value, height.value));
@@ -176,10 +197,74 @@ export class LiquidMorph {
      * What to draw now, in logical pixels.
      *
      * @param {{x, y, width, height, radius}} target the dropdown
-     * @param {{x, y, pill, gap}} anchor the middle and the bottom of the bar at the notch, with
-     *   half of the widths of the notch with its wings and without them
+     * @param {{x, y, top, pill, gap, camera}} anchor the middle and the bottom of the bar at the notch, with
+     *   half of the widths of the notch with its wings and without them. The top of the bar,
+     *   and whether there is a camera, only matter if all of the notch falls.
      */
     sample(target, anchor) {
+        return this.whole ? this._samplePill(target, anchor) : this._sampleDrop(target, anchor);
+    }
+
+    _samplePill(target, anchor) {
+        const {drain, drop, width: w, height: h, jelly} = this._springs;
+        const fill = clamp(Math.min(w.value, h.value), 0, 1);
+        const most = clamp(Math.max(w.value, h.value), 0, 1);
+        const filled = smoothstep(0, 1, most);
+        const bar = anchor.y - anchor.top;
+        const hang = anchor.y + PILL_HANG;
+
+        // The lower edge goes first, and the upper one clings to the screen: that stretches it.
+        const upper = mix(anchor.top - PILL_OVERHANG, hang, drop.value);
+        const lower = mix(anchor.y, hang + Math.max(bar, DOT_SIZE), drain.value);
+        const stretch = 1 + clamp(jelly.value, -0.25, 0.5) * 0.2;
+        const width = mix(2 * anchor.pill / stretch, target.width, w.value);
+        const height = mix(Math.max(bar * 0.8, lower - upper), target.height, h.value);
+        const top = mix(upper, target.y, filled);
+        const cx = mix(anchor.x, target.x + target.width / 2, filled);
+        const cy = top + height / 2;
+
+        const round = Math.min(width, height) / 2;
+        const loose = mix(Math.min(round, PILL_RADIUS), round, smoothstep(0.25, 0.85, drop.value));
+        const radius = mix(loose, Math.min(round, target.radius), smoothstep(0.1, 0.8, fill));
+
+        const hold = 1 - smoothstep(0.1, 0.6, most);
+        const thin = smoothstep(0.1, 0.95, drop.value);
+        const cling = smoothstep(0.05, 0.45, drop.value) * hold;
+        const contentOpacity = smoothstep(0.55, 0.95, fill);
+        return {
+            whole: true,
+            cx, cy, width, height, radius,
+            left: cx - width / 2,
+            right: cx + width / 2,
+            top,
+            bottom: cy + height / 2,
+            root: anchor.camera ? {
+                // Always behind the camera.
+                x: anchor.x,
+                halfWidth: Math.max(0, anchor.gap - ROOT_LIFT),
+                bottom: anchor.y - mix(ROOT_LIFT, 1, cling),
+            } : {
+                x: anchor.x,
+                halfWidth: mix(anchor.pill, PILL_NECK, thin),
+                bottom: anchor.top + mix(-ROOT_LIFT, PILL_CLING, cling),
+            },
+            tension: (anchor.camera ? CAMERA_TENSION : PILL_TENSION) *
+                smoothstep(0.05, 0.55, drop.value) * hold,
+            neck: mix((anchor.camera ? anchor.gap : anchor.pill) * 0.7, PILL_NECK, thin),
+            sag: clamp(jelly.value, -0.12, 0.5) * mix(20, 30, most),
+            tint: smoothstep(0.05, 0.8, fill),
+            shadow: smoothstep(0.3, 1, drop.value),
+            pourT: clamp(drain.value, 0, 1),
+            settleT: smoothstep(0.2, 0.95, fill),
+            contentOpacity,
+            contentScale: Math.min(1, width / target.width, height / target.height) *
+                mix(0.9, 1, contentOpacity),
+            // Where things in the notch are measured from.
+            rest: {x: anchor.x, bottom: anchor.y, width: 2 * anchor.pill},
+        };
+    }
+
+    _sampleDrop(target, anchor) {
         const {drain, drop, width: w, height: h, jelly} = this._springs;
         const fill = clamp(Math.min(w.value, h.value), 0, 1);
         const most = clamp(Math.max(w.value, h.value), 0, 1);
@@ -220,7 +305,6 @@ export class LiquidMorph {
             sag: clamp(jelly.value, -0.12, 0.5) * 30 * smoothstep(0.15, 0.6, most),
             // From the black of the notch to the colour of the dropdown.
             tint: smoothstep(0.05, 0.8, fill),
-            gloss: smoothstep(0.05, 0.5, drop.value) * (1 - smoothstep(0.4, 1, fill)),
             shadow: smoothstep(0.3, 1, drop.value),
             pourT: clamp(pour, 0, 1),
             settleT: smoothstep(0.2, 0.95, fill),
@@ -241,11 +325,11 @@ export function placePassenger(shape, start, end, {same = false, side = 0} = {})
     const middle = ({x, y, width, height}) => [x + width / 2, y + height / 2];
     const [startX, startY] = middle(start);
     const [endX, endY] = middle(goal);
-    const {pourT, settleT} = shape;
+    const {pourT, settleT, rest} = shape;
 
     // Side by side in the drop once it has room for both.
     const spread = side * Math.min(shape.width * 0.2, 24) * smoothstep(40, 90, shape.width);
-    const scale = mix(1, 0.8, pourT * (1 - settleT));
+    const scale = rest ? 1 : mix(1, 0.8, pourT * (1 - settleT));
     let [width, height] = [start.width, start.height];
     if (end && start.width > 0 && start.height > 0) {
         const fit = Math.min(end.width / start.width, end.height / start.height);
@@ -258,6 +342,13 @@ export function placePassenger(shape, start, end, {same = false, side = 0} = {})
     // First sideways into the notch, then down with the drop.
     let x = mix(mix(startX, shape.cx + spread, pourT), endX, settleT);
     let y = mix(mix(startY, shape.cy, smoothstep(0.5, 1, pourT)), endY, settleT);
+    if (rest) {
+        // All of the notch falls, and it stays where it is in there.
+        const across = (startX - rest.x) * Math.min(1, shape.width / rest.width);
+        const above = mix(rest.bottom - startY, shape.height / 2, smoothstep(0.2, 1, pourT));
+        x = mix(shape.cx + across, endX, settleT);
+        y = mix(shape.bottom - above, endY, settleT);
+    }
     if (pourT > 0.98) {
         const inside = (value, middleOf, low, high, half) =>
             clamp(value, Math.min(middleOf, low + half), Math.max(middleOf, high - half));

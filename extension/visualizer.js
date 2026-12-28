@@ -14,6 +14,8 @@ export class Visualizer {
     /** Another place that shows the same bars, at the size its style class gives. */
     addActor(styleClass) {
         const actor = new St.DrawingArea({style_class: styleClass, y_align: Clutter.ActorAlign.CENTER});
+        if (this._accent)
+            actor.style = `-np-accent: ${this._accent};`;
         actor.connect('repaint', () => this._paint(actor));
         actor.connect('destroy', () => (this._actors = this._actors.filter(other => other !== actor)));
         this._actors.push(actor);
@@ -21,6 +23,7 @@ export class Visualizer {
     }
 
     set accent(accent) {
+        this._accent = accent;
         for (const actor of this._actors)
             actor.style = `-np-accent: ${accent};`;
     }

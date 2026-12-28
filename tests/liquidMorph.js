@@ -63,7 +63,7 @@ test('opening ends on exactly the dropdown', () => {
     near(last.sag, 0, 0.5, 'sag');
     near(last.contentScale, 1, 0.01, 'content scale');
     assert(last.contentOpacity === 1 && last.tint === 1, 'should have the look of the dropdown');
-    assert(last.tension === 0 && last.gloss < 0.01, 'should have let go of the notch');
+    assert(last.tension === 0, 'should have let go of the notch');
 });
 
 test('at rest, closed, there is only the notch with its wings', () => {
@@ -191,6 +191,101 @@ test('what the wings show rides in the liquid', () => {
     near(same.width, end.width, 1, 'width at the end');
     assert(same.opacity === 1, 'should have become what is there');
     assert(placePassenger(frames.at(-1), start, end, {side: 1}).opacity === 0, 'others should dissolve');
+});
+
+// All of a notch falls, from a camera or from the edge of the screen.
+const LOOSE = {...ANCHOR, top: 0, camera: false};
+const CAMERA = {...LOOSE, camera: true};
+
+function whole(open = false) {
+    const morph = new LiquidMorph();
+    morph.whole = true;
+    morph.reset(open);
+    return morph;
+}
+
+function runWhole(morph, seconds, anchor = LOOSE, fps = 60) {
+    const frames = [];
+    for (let i = 0; i <= seconds * fps; i++) {
+        frames.push(morph.sample(TARGET, anchor));
+        morph.advance(1 / fps);
+    }
+    return frames;
+}
+
+test('whole: at rest it is exactly the notch', () => {
+    const shape = whole().sample(TARGET, LOOSE);
+    near(shape.width, 2 * LOOSE.pill, 0.01, 'width');
+    near(shape.bottom, LOOSE.y, 0.01, 'bottom');
+    assert(shape.top + shape.radius < LOOSE.top, 'the upper corners should be off the screen');
+    assert(shape.root.bottom < LOOSE.top && shape.tension === 0 && shape.sag === 0, 'nothing else should show');
+});
+
+test('whole: it never gets smaller than the notch by much', () => {
+    const morph = whole();
+    for (const open of [true, false]) {
+        morph.setGoal(open);
+        for (const f of runWhole(morph, 1)) {
+            assert(f.width > 2 * LOOSE.pill * 0.88, `is only ${f.width} wide`);
+            assert(f.height > (LOOSE.y - LOOSE.top) * 0.75, `is only ${f.height} high`);
+        }
+    }
+});
+
+test('whole: nothing of the notch stays when it is open', () => {
+    const morph = whole();
+    morph.setGoal(true);
+    const last = runWhole(morph, 1).at(-1);
+    assert(morph.finished, 'should be finished within a second');
+    assert(last.root.bottom < LOOSE.top - 5, 'something still clings to the screen');
+    near(last.left, TARGET.x, 1, 'left');
+    near(last.top, TARGET.y, 1, 'top');
+    near(last.width, TARGET.width, 2, 'width');
+    near(last.height, TARGET.height, 2, 'height');
+    near(last.radius, TARGET.radius, 0.5, 'radius');
+    assert(last.tension === 0 && last.tint === 1 && last.contentOpacity === 1, 'should be the dropdown');
+});
+
+test('whole: what it hangs on stays behind the camera', () => {
+    const morph = whole();
+    for (const open of [true, false]) {
+        morph.setGoal(open);
+        for (const {root} of runWhole(morph, 1, CAMERA))
+            assert(root.bottom < CAMERA.y && root.halfWidth < CAMERA.gap, 'it shows beside the camera');
+    }
+});
+
+test('whole: it can turn around at any time, smoothly', () => {
+    for (const anchor of [LOOSE, CAMERA]) {
+        for (let at = 0.02; at < 1; at += 0.04) {
+            for (const open of [true, false]) {
+                const morph = whole(!open);
+                morph.setGoal(open);
+                const frames = runWhole(morph, at, anchor);
+                morph.setGoal(!open);
+                frames.push(...runWhole(morph, 1.1, anchor));
+                assertSmooth(frames);
+                assert(morph.finished, `should finish after turning around at ${at}`);
+            }
+        }
+    }
+});
+
+test('whole: what the notch shows keeps its place in it', () => {
+    const start = {x: 572, y: 8, width: 20, height: 20};
+    const end = {x: 460, y: 120, width: 56, height: 56};
+    const morph = whole();
+    const closed = placePassenger(morph.sample(TARGET, LOOSE), start, end, {side: -1});
+    near(closed.x, start.x, 0.01, 'x at the start');
+    near(closed.y, start.y, 0.01, 'y at the start');
+    morph.setGoal(true);
+    const frames = runWhole(morph, 1);
+    for (const f of frames) {
+        const p = placePassenger(f, start, end, {same: true, side: -1});
+        assert(p.x >= f.left && p.x + p.width <= f.right, `is beside the liquid at ${p.x}`);
+        assert(p.y >= f.top && p.y + p.height <= f.bottom + 0.5, `is above or below the liquid at ${p.y}`);
+    }
+    near(placePassenger(frames.at(-1), start, end, {same: true}).x, end.x, 1, 'x at the end');
 });
 
 console.log('liquidMorph: ok');

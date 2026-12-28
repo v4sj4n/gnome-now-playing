@@ -7,7 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {CaseMotion} from './services/caseMotion.js';
-import {CARD, GreetingMotion} from './services/greetingMotion.js';
+import {CARD, GreetingMotion, PAIR_WINDOW_US, canPairDevices, combineDevices} from './services/greetingMotion.js';
 
 // A greeting that had to wait longer than this for the panel to close is no longer news.
 const PENDING_MAX_US = 8_000_000;
@@ -90,10 +90,68 @@ class Part {
  * `poses`, the layers are the one or two parts of the device, the left one first, and two dock. With
  * them, they are a case with buds that come out, see CaseMotion. A click sends the card back.
  */
+function activePointerMonitor() {
+    const [px, py] = global.get_pointer();
+    const {monitors, currentMonitor, primaryMonitor} = Main.layoutManager;
+    return monitors.find(m =>
+        px >= m.x && px < m.x + m.width && py >= m.y && py < m.y + m.height) ??
+        currentMonitor ??
+        primaryMonitor;
+}
+
+function uiBarSibling(panelBox) {
+    let actor = panelBox;
+    while (actor && actor.get_parent() !== Main.uiGroup)
+        actor = actor.get_parent();
+    return actor ?? Main.layoutManager.panelBox;
+}
+
 export class DeviceGreeting {
-    constructor(button, gap) {
-        Object.assign(this, {_button: button, _gap: gap, _parts: new Map(), _pending: null});
+    constructor(button, gap, {getTarget = null} = {}) {
+        Object.assign(this, {
+            _button: button,
+            _gap: gap,
+            _getTarget: getTarget,
+            _target: null,
+            _parts: new Map(),
+            _pending: null,
+            _recentGreet: null,
+            _recentFarewell: null,
+        });
         button.menu.connectObject('open-state-changed', (_menu, open) => this._onMenu(open), this);
+    }
+
+    _resolveTarget() {
+        const monitor = activePointerMonitor();
+        if (!monitor)
+            return null;
+        const primaryIndex = Main.layoutManager.primaryIndex;
+        if (monitor.index !== primaryIndex) {
+            const extra = this._getTarget?.(monitor.index);
+            if (extra)
+                return extra;
+            return {monitor, button: null, gap: null, panelBox: null};
+        }
+        return {
+            monitor,
+            button: this._button,
+            gap: this._gap,
+            panelBox: Main.layoutManager.panelBox,
+        };
+    }
+
+    /** Called when any notch menu (primary or extra display) opens or closes. */
+    onMenuStateChanged(monitorIndex, open) {
+        if (open && this._window && this._target?.monitor?.index === monitorIndex) {
+            this._hide();
+            return;
+        }
+        if (!open && this._pending) {
+            const pending = this._pending;
+            this._pending = null;
+            if (GLib.get_monotonic_time() - pending.time < PENDING_MAX_US)
+                this._present(pending.device, pending.kept, pending.leaving);
+        }
     }
 
     /** Presents a device. When it is on the card already, its new parts join it. */
@@ -106,23 +164,71 @@ export class DeviceGreeting {
         this._present(device, kept, true);
     }
 
+    _pairRecent(device, leaving, now) {
+        const key = leaving ? '_recentFarewell' : '_recentGreet';
+        const recent = this[key];
+        const canPair = recent && now - recent.time <= PAIR_WINDOW_US && canPairDevices(recent.device, device);
+        if (canPair) {
+            const combined = combineDevices(recent.device, device);
+            this[key] = {device, time: now};
+            return combined;
+        }
+        this[key] = !device.poses && device.layers.length === 1 && device.id !== 'joycon'
+            ? {device, time: now}
+            : null;
+        return device;
+    }
+
+    _layerSizes(device) {
+        return Object.fromEntries(device.layers.map(({name, width, height}) => [name, {width, height}]));
+    }
+
     _present(device, kept, leaving) {
-        if (Main.layoutManager.primaryMonitor?.inFullscreen || !this._button.mapped)
+        const target = this._resolveTarget();
+        if (!target?.monitor || target.monitor.inFullscreen)
             return;
+        if (target.button && !target.button.mapped)
+            return;
+        const now = GLib.get_monotonic_time();
         // The panel is in the same place.
-        if (this._button.menu.isOpen) {
-            this._pending = {device, kept, leaving, time: GLib.get_monotonic_time()};
+        if (target.button?.menu?.isOpen) {
+            if (this._pending && this._pending.leaving === leaving &&
+                now - this._pending.time <= PAIR_WINDOW_US &&
+                canPairDevices(this._pending.device, device)) {
+                this._pending = {
+                    device: combineDevices(this._pending.device, device),
+                    kept,
+                    leaving,
+                    time: now,
+                };
+            } else {
+                this._pending = {device, kept, leaving, time: now};
+            }
             return;
         }
 
-        const names = device.layers.map(({name}) => name);
-        const sameId = this._device?.id === device.id && !!this._device?.poses === !!device.poses;
-        const same = sameId && (leaving || [...this._parts.keys()].every(name => names.includes(name)));
-        if (!same)
-            this._build(device);
-        this._device = device;
-        this._card.accessible_name = `${device.name} ${leaving ? 'disconnected' : 'connected'}`;
-        for (const layer of device.layers) {
+        const effective = this._pairRecent(device, leaving, now);
+        const names = effective.layers.map(({name}) => name);
+        const sizes = this._layerSizes(effective);
+        const upgradingSolo = effective.paired && this._parts.size === 1 &&
+            this._parts.has('device') && names.includes(this._device?.id);
+        const sameMonitor = this._target?.monitor?.index === target.monitor.index;
+        const canReuse = this._window && sameMonitor && !this._device?.poses && !effective.poses && (
+            (this._device?.id === effective.id && (leaving || [...this._parts.keys()].every(name => names.includes(name)))) ||
+            upgradingSolo
+        );
+        // When a single device upgrades in-place to a paired card, rename its existing part key.
+        if (canReuse && upgradingSolo) {
+            const [existingPart] = this._parts.values();
+            const oldKey = this._device.id;
+            this._parts = new Map([[oldKey, existingPart]]);
+            this._motion.renamePart?.('device', oldKey);
+        }
+        if (!canReuse)
+            this._build(effective, sizes, target);
+        this._device = effective;
+        this._card.accessible_name = `${effective.name} ${leaving ? 'disconnected' : 'connected'}`;
+        for (const layer of effective.layers) {
             if (this._parts.has(layer.name))
                 continue;
             const part = new Part(layer, this._scale);
@@ -131,30 +237,26 @@ export class DeviceGreeting {
             this._group.insert_child_at_index(part.shadow, 0);
         }
         if (leaving)
-            this._motion.leave(names, kept);
+            this._motion.leave(names, kept, sizes);
         else
-            this._motion.show(names);
+            this._motion.show(names, sizes);
         this._draw();
     }
 
     _onMenu(open) {
-        if (open) {
-            this._hide();
-            return;
-        }
-        const pending = this._pending;
-        this._pending = null;
-        if (pending && GLib.get_monotonic_time() - pending.time < PENDING_MAX_US)
-            this._present(pending.device, pending.kept, pending.leaving);
+        this.onMenuStateChanged(Main.layoutManager.primaryIndex, open);
     }
 
-    _build(device) {
+    _build(device, sizes = null, target = null) {
         this._hide();
+        this._target = target ?? this._resolveTarget();
         const scale = this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const {enable_animations: animations, reduced_motion: reduced} = St.Settings.get();
         const still = !animations || reduced;
         const {width, height} = device.layers[0];
-        this._motion = device.poses ? new CaseMotion(device.poses, still) : new GreetingMotion(width, still, height);
+        this._motion = device.poses
+            ? new CaseMotion(device.poses, still)
+            : new GreetingMotion(width, still, height, sizes);
 
         // Begins where the bar ends, so that the card comes out from behind it, whatever its colour.
         this._window = new Clutter.Actor({
@@ -167,7 +269,7 @@ export class DeviceGreeting {
             this._timeline?.stop();
             this._timeline = null;
             this._parts.clear();
-            this._window = this._card = this._group = this._device = this._motion = null;
+            this._window = this._card = this._group = this._device = this._motion = this._target = null;
         });
         this._card = new St.Widget({
             x: MARGIN * scale,
@@ -184,7 +286,10 @@ export class DeviceGreeting {
         this._group.set_pivot_point(0.5, 0.5);
         this._card.add_child(this._group);
         this._window.add_child(this._card);
-        Main.uiGroup.insert_child_below(this._window, Main.layoutManager.panelBox);
+        if (this._target?.panelBox)
+            Main.uiGroup.insert_child_below(this._window, uiBarSibling(this._target.panelBox));
+        else
+            Main.uiGroup.add_child(this._window);
         this._place();
 
         // Runs until the motion has ended.
@@ -212,17 +317,32 @@ export class DeviceGreeting {
     }
 
     _place() {
-        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
-        const anchor = this._gap.visible ? this._gap : this._button;
+        const target = this._target;
+        const monitor = target?.monitor ?? Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+        const inset = (GAP - MARGIN) * this._scale;
+        if (!target?.button || !target?.panelBox) {
+            this._window.set_position(
+                Math.round(monitor.x + (monitor.width - this._window.width) / 2),
+                monitor.y);
+            return;
+        }
+        const {button, gap, panelBox} = target;
+        const anchor = gap?.visible ? gap : button;
         const [x] = anchor.get_transformed_position();
         const [width] = anchor.get_transformed_size();
-        const [, y] = this._button.get_transformed_position();
-        const [, height] = this._button.get_transformed_size();
-        const inset = (GAP - MARGIN) * this._scale;
+        const [, y] = button.get_transformed_position();
+        const [, height] = button.get_transformed_size();
+        const [, barY] = panelBox.get_transformed_position();
+        const [, barHeight] = panelBox.get_transformed_size();
+        const barBottom = Number.isFinite(barHeight) && barHeight > 0
+            ? barY + barHeight
+            : panelBox.y + panelBox.height;
         this._window.set_position(
             Math.clamp(Math.round(x + (width - this._window.width) / 2),
                 monitor.x + inset, monitor.x + monitor.width - this._window.width - inset),
-            Math.max(panelBox.y + panelBox.height, Math.round(y + height)));
+            Math.max(barBottom, Math.round(y + height)));
     }
 
     _hide() {

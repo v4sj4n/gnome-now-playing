@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="org.gnome.shell.extensions.notchbar" path="/org/gnome/shell/extensions/notchbar/">
+    <key name="monitor-views" type="a{ss}">
+      <default>{}</default>
+      <summary>Top bar view per display connector</summary>
+      <description>Choose notch or indicator per connector. Unlisted displays use the automatic settings.</description>
+    </key>
     <key name="wrap-notch" type="b">
       <default>true</default>
       <summary>Wrap around the notch</summary>
       <description>When off, the button has the same place and look on every screen.</description>
     </key>
+    <key name="extra-display-notch" type="b">
+      <default>true</default>
+      <summary>Show notch on extra displays</summary>
+      <description>When Veme displays the top bar on extra monitors, show a real or emulated notch on each extra display.</description>
+    </key>
     <key name="show-title" type="b">
       <default>true</default>
       <summary>Show the song title in the top bar</summary>
       <description>Around the notch the title is never in the bar. It appears under it while the pointer is on the button.</description>
+    </key>
+    <key name="open-dashboard" type="b">
+      <default>true</default>
+      <summary>Open on the dashboard</summary>
+      <description>Show Home when opening the panel. When off, follow the active task in the top bar.</description>
     </key>
     <key name="hover-expand" type="b">
       <default>true</default>

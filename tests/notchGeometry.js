@@ -1,12 +1,15 @@
 import System from 'system';
 import {
+    EMULATED_NOTCH_WIDTH,
     applyIndicatorKeepout,
+    computeEmulatedCutout,
     deriveNotchBandCutout,
     isValidCutout,
     parseCaptureIndicator,
     parseCutoutGeometry,
     parseDtCutout,
     projectCutout,
+    shouldShowExtraDisplayNotch,
 } from '../extension/services/notchGeometry.js';
 
 let failures = 0;
@@ -135,6 +138,45 @@ test('parseCaptureIndicator and applyIndicatorKeepout clear live privacy dot', (
     equal(keepout.right, 862);
     equal(keepout.rightGap, -2);
     equal(keepout.center, 756);
+});
+
+test('computeEmulatedCutout centers an emulated notch inside extra displays', () => {
+    const cutout = computeEmulatedCutout(3440, 32);
+    deepEqual(cutout, {
+        left: (3440 - EMULATED_NOTCH_WIDTH) / 2,
+        right: (3440 + EMULATED_NOTCH_WIDTH) / 2,
+        center: 1720,
+        width: EMULATED_NOTCH_WIDTH,
+        top: 0,
+        height: 32,
+        notchHeight: 32,
+        minPanelHeight: 32,
+        scale: 1,
+        scaleY: 1,
+        leftGap: 0,
+        rightGap: 0,
+        emulated: true,
+    });
+
+    // Narrow monitor clamps width to 40% of monitor width.
+    const narrow = computeEmulatedCutout(300, 30);
+    equal(narrow.width, 120);
+    equal(narrow.left, 90);
+    equal(narrow.right, 210);
+    equal(narrow.center, 150);
+
+    // Invalid inputs return null.
+    equal(computeEmulatedCutout(0, 32), null);
+    equal(computeEmulatedCutout(1920, 0), null);
+    equal(computeEmulatedCutout(1920, 32, {width: 0}), null);
+});
+
+test('shouldShowExtraDisplayNotch requires enabled option, wrap-notch, and active Veme extra bar', () => {
+    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: true, vemeExtraTopBar: true}), true);
+    equal(shouldShowExtraDisplayNotch({enabled: false, wrapNotch: true, vemeActive: true, vemeExtraTopBar: true}), false);
+    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: false, vemeActive: true, vemeExtraTopBar: true}), false);
+    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: false, vemeExtraTopBar: true}), false);
+    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: true, vemeExtraTopBar: false}), false);
 });
 
 if (failures) {

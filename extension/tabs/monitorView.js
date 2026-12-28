@@ -3,7 +3,7 @@ import St from 'gi://St';
 import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
-import {SECONDARY_OPACITY, button} from '../panel.js';
+import {SECONDARY_OPACITY, button} from '../ui/controls.js';
 import {formatFanPercent, fractionToRpm, rpmToFraction} from '../services/fanControlParser.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
@@ -17,8 +17,14 @@ const TEMP_ITEMS = [
     {key: 'battery', label: 'Battery'},
     {key: 'wifi', label: 'Wi-Fi'},
 ];
+const NET_ITEMS = [
+    {key: 'rate', label: 'Network'},
+    {key: 'ip', label: 'Local IP'},
+];
 
 function formatBytes(bytes) {
+    if (bytes >= 1024 ** 4)
+        return `${(bytes / 1024 ** 4).toFixed(1)} TiB`;
     if (bytes >= 1024 ** 3)
         return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
     if (bytes >= 1024 ** 2)
@@ -35,8 +41,8 @@ function formatRate(bytesPerSecond) {
 }
 
 /**
- * The monitor tab: processor, memory, temperature, network, local IP and
- * optional fan control rows fed by SysStatsService and FanControlService.
+ * The monitor tab: processor, memory, temperature, storage, optional fan control,
+ * network and local IP fed by SysStatsService and FanControlService.
  * Both services only poll RPM/stats while started, so the tab starts them when
  * shown and stops them when hidden or destroyed.
  */
@@ -49,16 +55,17 @@ export class MonitorView {
         this._syncingFan = false;
 
         this.actor = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-monitor-view'});
-        this._cpu = this._addRow('Processor', true);
-        this._ram = this._addRow('Memory', true);
-        this._temp = this._addRow('Temperature', true);
-        this._tempRow = this._buildTempBreakdown();
-        this.actor.add_child(this._tempRow.actor);
-        this._net = this._addRow('Network', false);
-        this._ip = this._addRow('Local IP', false);
-
+        this._cpu = this._addRow('Processor');
+        this._ram = this._addRow('Memory');
+        this._temp = this._addRow('Temperature');
+        this._disk = this._addRow('Storage');
         this._fanCard = this._buildFanCard();
         this.actor.add_child(this._fanCard);
+        this._netRow = this._buildTiles(NET_ITEMS);
+        this.actor.add_child(this._netRow.actor);
+        this._tempRow = this._buildTiles(TEMP_ITEMS);
+        this._tempRow.actor.visible = false;
+        this.actor.add_child(this._tempRow.actor);
 
         this._updatedId = sysStats.connect('updated', (_emitter, stats) => this._update(stats));
         this._fanUpdatedId = this._fanControl
@@ -72,46 +79,39 @@ export class MonitorView {
         return this._draggingFan;
     }
 
-    _addRow(name, hasLevel) {
+    _addRow(name) {
         const row = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-monitor-row'});
         const line = new St.BoxLayout();
         line.add_child(new St.Label({text: name, x_expand: true}));
         const value = new St.Label({opacity: SECONDARY_OPACITY, style_class: 'np-secondary np-numeric', text: '—'});
         line.add_child(value);
         row.add_child(line);
-        let level = null;
-        if (hasLevel) {
-            level = new BarLevel({style_class: 'slider np-level', x_expand: true, accessible_name: name});
-            row.add_child(level);
-        }
+        const level = new BarLevel({style_class: 'slider np-level', x_expand: true, accessible_name: name});
+        row.add_child(level);
         this.actor.add_child(row);
         return {row, value, level};
     }
 
-    _buildTempBreakdown() {
-        const actor = new St.BoxLayout({
-            style_class: 'np-temp-breakdown',
-            x_expand: true,
-            visible: false,
-        });
+    /** Equally wide tiles next to each other, each with a value under its label. */
+    _buildTiles(items) {
+        const actor = new St.BoxLayout({style_class: 'np-tiles', x_expand: true});
         actor.layout_manager.homogeneous = true;
         const tiles = {};
-        for (const {key, label} of TEMP_ITEMS) {
+        for (const {key, label} of items) {
             const tile = new St.BoxLayout({
                 orientation: VERTICAL,
-                style_class: 'np-temp-tile',
+                style_class: 'np-tile',
                 x_expand: true,
-                visible: false,
             });
             tile.add_child(new St.Label({
                 text: label,
                 opacity: SECONDARY_OPACITY,
-                style_class: 'np-temp-tile-label',
+                style_class: 'np-tile-label',
                 x_align: CENTER,
             }));
             const value = new St.Label({
                 text: '—',
-                style_class: 'np-temp-tile-value np-numeric',
+                style_class: 'np-tile-value np-numeric',
                 x_align: CENTER,
             });
             tile.add_child(value);
@@ -240,22 +240,27 @@ export class MonitorView {
     }
 
     start() {
-        this._sysStats.start();
+        this._sysStats.start(this);
         this._fanControl?.start();
     }
 
     stop() {
-        this._sysStats.stop();
+        this._sysStats.stop(this);
         this._fanControl?.stop();
     }
 
-    _update({cpuPercent, ramUsed, ramTotal, netUp, netDown, localIp, tempCelsius, temps}) {
+    _update({cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, netUp, netDown, localIp, tempCelsius, temps}) {
         this._cpu.value.text = `${Math.round(cpuPercent)}%`;
         this._cpu.level.value = cpuPercent / 100;
         this._ram.value.text = `${formatBytes(ramUsed)} of ${formatBytes(ramTotal)}`;
         this._ram.level.value = ramTotal ? ramUsed / ramTotal : 0;
-        this._net.value.text = `↓ ${formatRate(netDown)}   ↑ ${formatRate(netUp)}`;
-        this._ip.value.text = localIp ?? 'Not connected';
+        this._disk.row.visible = diskTotal > 0;
+        if (diskTotal > 0) {
+            this._disk.value.text = `${formatBytes(diskUsed)} of ${formatBytes(diskTotal)}`;
+            this._disk.level.value = diskUsed / diskTotal;
+        }
+        this._netRow.tiles.rate.value.text = `↓ ${formatRate(netDown)}   ↑ ${formatRate(netUp)}`;
+        this._netRow.tiles.ip.value.text = localIp ?? 'Not connected';
         // No row for a sensor that this machine does not have.
         this._temp.row.visible = tempCelsius !== null;
         if (tempCelsius !== null) {
@@ -316,7 +321,6 @@ export class MonitorView {
     }
 
     destroy() {
-        this.stop();
         this._sysStats.disconnect(this._updatedId);
         this._updatedId = 0;
         if (this._fanControl && this._fanUpdatedId) {

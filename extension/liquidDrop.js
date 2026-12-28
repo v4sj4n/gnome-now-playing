@@ -20,11 +20,12 @@ uniform vec2 origin;
 uniform vec4 root;    // x, half width, bottom, radius
 uniform vec4 body;    // x, y, half width, half height
 uniform vec4 fluid;   // radius of the body, tension, width of the neck, sag
-uniform vec4 look;    // tint, gloss, shadow, whether the root itself is drawn
+uniform vec3 look;    // tint, shadow, whether the root itself is drawn
 uniform vec4 ink;     // the colour of the notch
 uniform vec4 surface; // the colour of the dropdown
 uniform vec4 rim;     // its border
 uniform vec2 line;    // the width of the border, one pixel
+uniform vec2 loose;   // whether all of the notch falls, from where it has a shadow
 
 float np_box(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
@@ -67,32 +68,20 @@ float t = smoothstep(0.0, 1.0, clamp(look.x * 2.0 - 1.0 + clamp(p.y / 110.0, 0.0
 t *= smoothstep(-14.0, 14.0, np_root(p) - np_body(p));
 vec4 fill = mix(ink, surface, t);
 
-// The surface curves down to its edge, and has light on it from above.
-float e = 1.0;
-vec2 slope = vec2(np_liquid(p + vec2(e, 0.0)) - np_liquid(p - vec2(e, 0.0)),
-                  np_liquid(p + vec2(0.0, e)) - np_liquid(p - vec2(0.0, e)));
-slope /= max(length(slope), 0.001);
-float curve = clamp(1.0 + d / 13.0, 0.0, 1.0);
-vec3 normal = normalize(vec3(slope * curve * curve, 0.55));
-float shine = pow(max(dot(normal, normalize(vec3(-0.45, -0.75, 0.6))), 0.0), 22.0);
-float back = pow(max(dot(normal, normalize(vec3(0.5, 0.85, 0.35))), 0.0), 9.0);
-float below = smoothstep(2.0, 16.0, p.y);
-fill.rgb += (vec3(0.42) * shine + rim.rgb * 0.13 * back) * look.y * below * fill.a;
-
 float edge = smoothstep(-line.x - 0.5 * px, -line.x + 0.5 * px, d);
 float edge_alpha = max(rim.a * t, 0.16);
 edge_alpha = mix(edge_alpha, rim.a, t);
 fill.rgb = mix(fill.rgb, rim.rgb, edge * edge_alpha);
 
 // Without a notch there is nothing to draw above the bottom of the bar.
-float shown = max(look.w, smoothstep(-0.5 * px, 0.5 * px, p.y));
+float shown = max(look.z, smoothstep(-0.5 * px, 0.5 * px, p.y));
 float alpha = fill.a * cover * shown;
 
 // As in the theme, and in stylesheet.css.
 float away = max(np_body(p - vec2(0.0, 5.0)), 0.0);
-float shadow = 0.32 * look.z * exp(-away * away / 190.0) * smoothstep(-2.0, 10.0, p.y);
-away = max(np_root(p - vec2(0.0, 3.0)), 0.0);
-shadow = max(shadow, 0.36 * look.w * (1.0 - look.x) * exp(-away * away / 60.0));
+float shadow = 0.32 * look.y * exp(-away * away / 190.0) * smoothstep(-2.0, 10.0, p.y - loose.y);
+away = max(np_body(p - vec2(0.0, 3.0)), 0.0);
+shadow = max(shadow, 0.23 * loose.x * (1.0 - look.y) * exp(-away * away / 34.0));
 shadow *= 1.0 - cover;
 cogl_color_out = vec4(fill.rgb * alpha, alpha + shadow * (1.0 - alpha));
 `;
@@ -125,15 +114,18 @@ function logicalBounds(actor, scale) {
  * Replaces the popup menu's default fade/slide with a liquid droplet that drops
  * down from the notch (or panel button) and fills up into the dropdown card.
  * When wrapped around a notch, the left and right wings hide while open and
- * ride inside the liquid morph.
+ * ride inside the liquid morph. All of the notch falls and becomes the card,
+ * from the camera, or from the edge of the screen if there is none (`hasCamera`).
  */
 export class LiquidDrop {
-    constructor(button, gap, panel, {wings = [], getPassengers = () => []} = {}) {
+    constructor(button, gap, panel, {wings = [], getPassengers = () => [], getPanelBox = () => Main.layoutManager.panelBox, hasCamera = () => true} = {}) {
         this._button = button;
         this._gap = gap;
         this._panel = panel;
         this._wings = wings;
         this._getPassengers = getPassengers;
+        this._getPanelBox = getPanelBox;
+        this._hasCamera = hasCamera;
         this._passengers = [];
         this._wingsHidden = false;
         this._menu = button.menu;
@@ -166,7 +158,7 @@ export class LiquidDrop {
         this._effect = new LiquidEffect();
         this._canvas.add_effect(this._effect);
         // Behind the top bar so the droplet emerges cleanly from underneath the notch pill.
-        Main.uiGroup.insert_child_below(this._canvas, Main.layoutManager.panelBox);
+        Main.uiGroup.insert_child_below(this._canvas, this._getUiBarSibling());
 
         this._passengerLayer = new Clutter.Actor();
         Main.uiGroup.add_child(this._passengerLayer);
@@ -332,7 +324,9 @@ export class LiquidDrop {
         this._panel.setSurfaceHidden(true);
         this._syncCanvasBounds();
         // Right beneath the bar, above the windows. Not on each frame: it makes the shell draw all anew.
-        Main.uiGroup.set_child_below_sibling(this._canvas, Main.layoutManager.panelBox);
+        // If all of the notch falls, it does so in front of the bar.
+        Main.uiGroup.set_child_below_sibling(this._canvas,
+            this._morph.whole ? this._actor : this._getUiBarSibling());
         Main.uiGroup.set_child_above_sibling(this._passengerLayer, null);
         this._canvas.show();
 
@@ -378,19 +372,33 @@ export class LiquidDrop {
         this._timeline.start();
     }
 
+    _getUiBarSibling() {
+        const panelBox = this._getPanelBox();
+        let actor = panelBox;
+        while (actor && actor.get_parent() !== Main.uiGroup)
+            actor = actor.get_parent();
+        return actor ?? Main.layoutManager.panelBox;
+    }
+
     _measureAnchor() {
         const scale = this._scale;
-        const {panelBox} = Main.layoutManager;
+        const panelBox = this._getPanelBox() ?? Main.layoutManager.panelBox;
+        const [barX, barY] = panelBox.get_transformed_position();
+        const [, barHeight] = panelBox.get_transformed_size();
         const button = logicalBounds(this._button, scale);
         const wrapped = this._gap.visible;
         const gap = wrapped ? logicalBounds(this._gap, scale) : button;
-        const bottom = Math.max((panelBox.y + panelBox.height) / scale, button.y + button.height);
+        const barTop = Number.isFinite(barY) ? barY : panelBox.y;
+        const barBottom = Number.isFinite(barHeight) && barHeight > 0 ? barTop + barHeight : panelBox.y + panelBox.height;
+        const bottom = Math.max(barBottom / scale, button.y + button.height);
+        this._morph.whole = wrapped;
         return {
             x: gap.x + gap.width / 2,
             y: Math.round(bottom),
             pill: button.width / 2,
             gap: wrapped ? gap.width / 2 : Math.min(button.width / 2, 40),
-            top: panelBox.y / scale,
+            top: barTop / scale,
+            camera: wrapped && this._hasCamera(),
             wrapped,
         };
     }
@@ -460,10 +468,11 @@ export class LiquidDrop {
             root: [x(root.x), root.halfWidth * scale, y(root.bottom), ROOT_RADIUS * scale],
             body: [x(shape.cx), y(shape.cy), shape.width / 2 * scale, shape.height / 2 * scale],
             fluid: [shape.radius * scale, shape.tension * scale, shape.neck * scale, shape.sag * scale],
-            look: [shape.tint, shape.gloss, shape.shadow, anchor.wrapped ? 1 : 0],
+            look: [shape.tint, shape.shadow, anchor.wrapped ? 1 : 0],
             ink: anchor.wrapped ? NOTCH_COLOR : bg,
             surface: bg,
             rim: border,
+            loose: shape.whole ? [1, y(anchor.top)] : [0, 0],
             line: [borderWidth * scale, 1 / (this._canvas.get_resource_scale() || 1)],
         });
     }

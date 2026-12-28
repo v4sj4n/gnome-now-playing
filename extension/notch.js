@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
     applyIndicatorKeepout,
+    computeEmulatedCutout,
     deriveNotchBandCutout,
     isValidCutout,
     parseCaptureIndicator,
@@ -15,6 +16,7 @@ import {
     parseDtCutout,
     projectCutout,
 } from './services/notchGeometry.js';
+import {monitorMode} from './services/displayMode.js';
 
 const TOPBAR = 'aurora-topbar@aurorasilicon.org';
 const DECODER = new TextDecoder();
@@ -148,10 +150,47 @@ class NotchbarIsland extends St.Widget {
     }
 });
 
+/** Returns the physical built-in cutout info for a logical monitor, or null. */
+export function findMonitorCutout(monitor, getLiveIndicator = readCaptureIndicator) {
+    if (!monitor)
+        return null;
+
+    const manager = global.backend.get_monitor_manager();
+    const logicalMonitors = manager?.get_logical_monitors?.() ?? [];
+    const logical = logicalMonitors.find(l => l.get_number() === monitor.index);
+    if (!logical)
+        return null;
+
+    const physicalMonitors = logical.get_monitors();
+    if (physicalMonitors.length !== 1 || !physicalMonitors[0].is_builtin())
+        return null;
+
+    const connector = physicalMonitors[0].get_connector();
+    const transform = typeof logical.get_transform === 'function' ? logical.get_transform() : 0;
+    const cutout = readConnectorCutout(connector);
+    const projected = projectCutout(cutout, monitor.width, monitor.height, transform);
+    if (!projected)
+        return null;
+
+    const indicator = transform === 0 ? getLiveIndicator(connector) : null;
+    const geometry = applyIndicatorKeepout(projected, indicator);
+    const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+    const workAreaOffset = workArea
+        ? 2 * (workArea.x - monitor.x) + workArea.width - monitor.width
+        : 0;
+
+    return {
+        geometry,
+        panelWidth: monitor.width,
+        workAreaOffset,
+    };
+}
+
 // Wraps the button around the notch. When Aurora Top Bar is active, uses its cutout and
 // coordinates with its split clock; otherwise reads the display cutout directly from sysfs/DT.
 export class Notch {
-    constructor(settings, button, row, gap, lead, tail, onDateMoved) {
+    constructor(settings, button, row, gap, lead, tail, onDateMoved, onViewChanged) {
+        this._onViewChanged = onViewChanged;
         Object.assign(this, {_settings: settings, _button: button, _row: row, _gap: gap, _lead: lead, _tail: tail, _onDateMoved: onDateMoved});
         this._island = new Island({y_expand: true});
         this._injections = new InjectionManager();
@@ -176,12 +215,13 @@ export class Notch {
                 this._attach(extension);
         }, this);
         settings.connectObject(
+            'changed::monitor-views', () => this._attach(Main.extensionManager.lookup(TOPBAR)),
             'changed::wrap-notch', () => this._attach(Main.extensionManager.lookup(TOPBAR)),
             'changed::date-on-left', () => this._onDateSettingChanged(),
             'changed::hide-activities', () => this._syncActivities(),
             this);
         Main.sessionMode.connectObject('updated', () => this._syncActivities(), this);
-        Main.layoutManager.connectObject('monitors-changed', () => this._read(), this);
+        Main.layoutManager.connectObject('monitors-changed', () => this._attach(Main.extensionManager.lookup(TOPBAR)), this);
         global.display.connectObject('workareas-changed', () => this._read(), this);
         Main.panel.connectObject('notify::text-direction', () => this.sync(), this);
         St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => this.sync(), this);
@@ -213,51 +253,10 @@ export class Notch {
         return indicator;
     }
 
-    _findPrimaryBuiltIn() {
-        const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor)
-            return null;
-
-        const manager = global.backend.get_monitor_manager();
-        const logicalMonitors = manager?.get_logical_monitors?.() ?? [];
-        const logical = logicalMonitors.find(l => l.get_number() === Main.layoutManager.primaryIndex);
-        if (!logical)
-            return null;
-
-        const physicalMonitors = logical.get_monitors();
-        if (physicalMonitors.length !== 1 || !physicalMonitors[0].is_builtin())
-            return null;
-
-        return {
-            monitor,
-            connector: physicalMonitors[0].get_connector(),
-            transform: typeof logical.get_transform === 'function' ? logical.get_transform() : 0,
-        };
-    }
-
     _findOwnCutout() {
-        const builtin = this._findPrimaryBuiltIn();
-        if (!builtin)
-            return null;
-
-        const {monitor, connector, transform} = builtin;
-        const cutout = readConnectorCutout(connector);
-        const projected = projectCutout(cutout, monitor.width, monitor.height, transform);
-        if (!projected)
-            return null;
-
-        const indicator = transform === 0 ? this._getLiveIndicator(connector) : null;
-        const geometry = applyIndicatorKeepout(projected, indicator);
-        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
-        const workAreaOffset = workArea
-            ? 2 * (workArea.x - monitor.x) + workArea.width - monitor.width
-            : 0;
-
-        return {
-            geometry,
-            panelWidth: monitor.width,
-            workAreaOffset,
-        };
+        return findMonitorCutout(
+            Main.layoutManager.primaryMonitor,
+            connector => this._getLiveIndicator(connector));
     }
 
     _syncActivities(forceRestore = false) {
@@ -291,7 +290,7 @@ export class Notch {
         const container = dateMenu?.container;
         if (!container)
             return;
-        const wantLeft = !forceRestore && this._settings.get_boolean('date-on-left');
+        const wantLeft = !forceRestore && (this.emulated || this._settings.get_boolean('date-on-left'));
         const leftBox = Main.panel._leftBox;
         const centerBox = Main.panel._centerBox;
         if (wantLeft) {
@@ -320,7 +319,14 @@ export class Notch {
     }
 
     _attach(extension) {
-        const wrap = this._settings.get_boolean('wrap-notch');
+        const mode = monitorMode(this._settings, Main.layoutManager.primaryMonitor);
+        const changed = this._mode !== mode;
+        this._mode = mode;
+        this.compact = mode === 'indicator';
+        const wrap = mode === 'notch' || (!this.compact && this._settings.get_boolean('wrap-notch'));
+        this._wrap = wrap;
+        if (changed)
+            this._onViewChanged();
         const dateLeft = this._settings.get_boolean('date-on-left');
         const topbar = (wrap || dateLeft) && extension?.state === ExtensionState.ACTIVE ? extension.stateObj : null;
         if (topbar !== this._topbar) {
@@ -330,7 +336,7 @@ export class Notch {
                 const notch = this;
                 if (topbar._getCenterDateMenu) {
                     this._injections.overrideMethod(topbar, '_getCenterDateMenu', original => function () {
-                        if (notch._settings.get_boolean('date-on-left'))
+                        if (notch.emulated || notch._settings.get_boolean('date-on-left'))
                             return null;
                         return original.call(this);
                     });
@@ -384,19 +390,25 @@ export class Notch {
     }
 
     _read() {
-        this._syncDatePosition();
-        const wrap = this._settings.get_boolean('wrap-notch');
-        const cutout = wrap
+        const monitor = Main.layoutManager.primaryMonitor;
+        const cutout = this._wrap
             ? (this._topbar ? this._topbar._findActiveCutout() : this._findOwnCutout())
             : null;
         // Without a notch this is the privacy dot alone, which has no height for the bar to match.
         this._cutout = cutout?.geometry.minPanelHeight > 0 ? cutout : null;
+        this.emulated = !this._cutout && this._mode === 'notch' && !!monitor;
+        if (this.emulated) {
+            const height = Main.panel.get_preferred_height(-1)[1] || 32;
+            const geometry = computeEmulatedCutout(monitor.width, height);
+            this._cutout = {geometry, panelWidth: monitor.width, workAreaOffset: 0};
+        }
+        this._syncDatePosition();
         this.sync();
     }
 
     _move(box, wrap) {
         const {container} = this._button;
-        if (container.get_parent() === box)
+        if (box.contains(container))
             return;
         this._button.menu.close();
         container.get_parent()?.remove_child(container);
@@ -419,7 +431,7 @@ export class Notch {
 
         const {geometry, panelWidth, workAreaOffset} = this._cutout;
         const notchHeight = Math.ceil(geometry.minPanelHeight - 1e-6);
-        this._syncPanelHeight(notchHeight);
+        this._syncPanelHeight(this.emulated ? 0 : notchHeight);
         const clock = this._topbar?._splitBox;
         this._move(this._island, true);
         if (!this._button.visible) {

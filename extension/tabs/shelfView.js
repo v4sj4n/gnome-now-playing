@@ -5,7 +5,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {SECONDARY_OPACITY, button, placeholder} from '../panel.js';
+import {SECONDARY_OPACITY, button, placeholder} from '../ui/controls.js';
 import {pickFiles} from '../services/filePicker.js';
 import {countLabel, transferStatus} from '../services/shelfRules.js';
 

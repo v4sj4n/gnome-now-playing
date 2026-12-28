@@ -2,7 +2,8 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {SECONDARY_OPACITY, button, sensitive} from '../panel.js';
+import {SECONDARY_OPACITY, button, sensitive} from '../ui/controls.js';
+import {TimerCard} from '../ui/timerCard.js';
 import {entryCategory} from '../services/clipboardRules.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
@@ -15,11 +16,6 @@ const CATEGORIES = [
     {name: 'image', label: 'Images', empty: 'No copied images'},
 ];
 
-function mmss(seconds) {
-    const pad = n => String(n).padStart(2, '0');
-    return `${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds) % 60)}`;
-}
-
 /**
  * The utilities tab: a Pomodoro timer with its presets, the current weather when
  * there is any, and the clipboard history. Connects itself
@@ -28,10 +24,8 @@ function mmss(seconds) {
  */
 export class UtilitiesView {
     constructor({pomodoro, weather, clipboard, settings}) {
-        this._pomodoro = pomodoro;
         this._weather = weather;
         this._clipboard = clipboard;
-        this._settings = settings;
         this._signals = [];
 
         this.actor = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-utilities-view'});
@@ -39,7 +33,7 @@ export class UtilitiesView {
         const top = new St.BoxLayout({style_class: 'np-cards', x_expand: true});
         top.layout_manager.homogeneous = true;
         this.actor.add_child(top);
-        for (const card of [this._timerCard(), this._weatherCard()]) {
+        for (const card of [new TimerCard({pomodoro, settings}, true).actor, this._weatherCard()]) {
             card.x_expand = true;
             top.add_child(card);
         }
@@ -87,11 +81,6 @@ export class UtilitiesView {
         this._scroll.set_child(this._rows);
         card.add_child(this._scroll);
 
-        this._listen(pomodoro, 'tick', () => this._syncTime());
-        this._listen(pomodoro, 'state-changed', () => {
-            this._syncTime();
-            this._syncPomodoroState();
-        });
         this._listen(weather, 'updated', () => this._syncWeather());
         this._listen(clipboard, 'changed', () => this._syncClipboard());
         if (settings)
@@ -102,30 +91,6 @@ export class UtilitiesView {
 
     _chip(text, name, action) {
         return button(name, action, 'button np-chip', new St.Label({text, x_align: CENTER, y_align: CENTER}));
-    }
-
-    _timerCard() {
-        const pomodoro = this._pomodoro;
-        const card = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-card'});
-        const row = new St.BoxLayout({style_class: 'np-card-row', y_expand: true});
-        card.add_child(row);
-        this._time = new St.Label({style_class: 'np-big', y_align: CENTER, x_expand: true});
-        row.add_child(this._time);
-        this._stop = button('Stop', () => pomodoro.stop());
-        this._stop.child.icon_name = 'media-playback-stop-symbolic';
-        row.add_child(this._stop);
-        this._toggle = button('Start', () => this._onToggle(), 'icon-button default');
-        row.add_child(this._toggle);
-
-        const presets = new St.BoxLayout({style_class: 'np-card-row', x_expand: true});
-        presets.layout_manager.homogeneous = true;
-        for (const minutes of pomodoro.presets) {
-            const preset = this._chip(`${minutes} min`, `Start ${minutes} minutes`, () => pomodoro.start(minutes));
-            preset.x_expand = true;
-            presets.add_child(preset);
-        }
-        card.add_child(presets);
-        return card;
     }
 
     _weatherCard() {
@@ -149,28 +114,12 @@ export class UtilitiesView {
         this._signals.push([emitter, emitter.connect(signal, callback)]);
     }
 
-    _onToggle() {
-        const pomodoro = this._pomodoro;
-        if (pomodoro.state === 'running')
-            pomodoro.pause();
-        else if (pomodoro.state === 'paused')
-            pomodoro.resume();
-        else
-            pomodoro.start(pomodoro.presets[0]);
-    }
-
     _onPause() {
         if (this._clipboard.paused)
             this._clipboard.resume();
         else
             this._clipboard.pause();
         this._syncPause();
-    }
-
-    // Between countdowns this is what the start button would run.
-    _syncTime() {
-        const {remainingSeconds, presets} = this._pomodoro;
-        this._time.text = mmss(remainingSeconds || presets[0] * 60);
     }
 
     _syncWeather() {
@@ -183,15 +132,6 @@ export class UtilitiesView {
         this._weatherCondition.text = current.condition;
         this._weatherCondition.visible = !!current.condition;
         this._weatherLocation.text = current.location;
-    }
-
-    _syncPomodoroState() {
-        const running = this._pomodoro.state === 'running';
-        this._toggle.child.icon_name = running
-            ? 'media-playback-pause-symbolic'
-            : 'media-playback-start-symbolic';
-        this._toggle.accessible_name = running ? 'Pause' : 'Start';
-        this._stop.visible = running || this._pomodoro.state === 'paused';
     }
 
     _syncPause() {
@@ -239,8 +179,6 @@ export class UtilitiesView {
     }
 
     sync() {
-        this._syncTime();
-        this._syncPomodoroState();
         this._syncPause();
         this._syncWeather();
         this._syncClipboard();

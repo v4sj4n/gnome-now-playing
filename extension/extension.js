@@ -9,11 +9,15 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {Artwork} from './artwork.js';
 import {DeviceGreeting} from './deviceGreeting.js';
+import {ExtraNotches} from './extraNotches.js';
 import {Flight} from './flight.js';
 import {Hint} from './hint.js';
 import {LiquidDrop} from './liquidDrop.js';
 import {Notch} from './notch.js';
-import {Cover, Panel} from './panel.js';
+import {Panel} from './panel.js';
+import {PopupHover} from './ui/popupHover.js';
+import {Pill} from './ui/pill.js';
+import {clock} from './ui/controls.js';
 import {Players} from './players.js';
 import {ShelfDrop} from './shelfDrop.js';
 import {Spectrum} from './spectrum.js';
@@ -36,25 +40,10 @@ import {formatElapsedMinutes, getDotBadges, rankPriority} from './services/pillP
 import {transferStatus} from './services/shelfRules.js';
 import {providerIconName} from './services/t3code.js';
 
-const HOVER_OPEN_DELAY_MS = 80;
-const HOVER_CHECK_INTERVAL_MS = 100;
-const HOVER_CLOSE_DELAY_US = 260_000;
-const CLICK_GUARD_US = 500_000;
 // The aggregator has no reason to emit when only the elapsed minutes change, so the
 // pill refreshes itself on a slow timer while an AI session owns it.
 const PILL_REFRESH_SECONDS = 30;
 const POMODORO_ICON = 'alarm-symbolic';
-const IDLE_ICON = 'view-grid-symbolic';
-// The popup opens on what the button is showing; while idle it keeps the last tab.
-const PRIORITY_TABS = {'ai-waiting': 'ai', 'ai-working': 'ai', media: 'media', pomodoro: 'utilities'};
-
-// mm:ss, or h:mm:ss past an hour.
-function clock(seconds) {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor(seconds / 60) % 60;
-    const pad = n => String(n).padStart(2, '0');
-    return `${hours ? hours + ':' + pad(minutes) : minutes}:${pad(Math.floor(seconds) % 60)}`;
-}
 
 export default class Notchbar extends Extension {
     enable() {
@@ -73,59 +62,27 @@ export default class Notchbar extends Extension {
         this.polydrop = new PolyDrop();
         this._providerIcons = new Map();
         this._priority = 'idle';
-        this._dotColors = [];
         this.button = new PanelMenu.Button(0.5, 'Notchbar');
         this.button.add_style_class_name('np-bar-button');
 
-        const row = new St.BoxLayout({style_class: 'np-bar'});
-        this.cover = new Cover(this.artwork, true);
-        // Both wings are boxes, so that the notch can measure them and make them equally wide.
-        this.lead = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER});
-        // The left wing swaps between the cover, the AI agent icon and the timer
-        // icon; only the one matching the current priority is visible.
-        this.aiIcon = new St.Icon({
-            gicon: this._providerIcon('custom'),
-            style_class: 'np-pill-icon',
-            icon_size: 20,
-            y_align: Clutter.ActorAlign.CENTER,
-            visible: false,
-        });
-        this.statusIcon = new St.Icon({
-            style_class: 'np-pill-icon',
-            icon_size: 20,
-            y_align: Clutter.ActorAlign.CENTER,
-            visible: false,
-        });
         this.title = new Title({style_class: 'np-track', y_align: Clutter.ActorAlign.CENTER});
         this.visualizer = new Visualizer(this.spectrum);
-        // The right wing swaps between the visualizer and a text label; the dots come after them.
-        this.tail = new St.BoxLayout({style_class: 'np-bar-tail', y_align: Clutter.ActorAlign.CENTER});
-        this.pillLabel = new St.Label({
-            style_class: 'np-pill-label',
-            y_align: Clutter.ActorAlign.CENTER,
-            visible: false,
+        const idleIcon = new Gio.FileIcon({file: this.dir.get_child('icons').get_child('notchbar-symbolic.svg')});
+        const providerIcon = provider => this._providerIcon(provider);
+        this.pill = new Pill({
+            artwork: this.artwork, wave: this.visualizer.actor, providerIcon, idleIcon, title: this.title,
         });
-        this.dots = new St.BoxLayout({
-            style_class: 'np-pill-dots',
-            y_align: Clutter.ActorAlign.CENTER,
-            visible: false,
-        });
-        // Pushes the others to the outer end of a wing that is wider than they are.
-        this.tail.add_child(new St.Widget({x_expand: true}));
-        this.tail.add_child(this.visualizer.actor);
-        this.tail.add_child(this.pillLabel);
-        this.tail.add_child(this.dots);
-        this.lead.add_child(this.cover.actor);
-        this.lead.add_child(this.aiIcon);
-        this.lead.add_child(this.statusIcon);
-        row.add_child(this.lead);
-        row.add_child(this.title);
-        this.gap = new St.Widget({visible: false});
-        row.add_child(this.gap);
-        row.add_child(this.tail);
-        this.button.add_child(row);
-        this.hint = new Hint(this.settings, this.button, this.gap);
-        this.panel = new Panel(this.button.menu, this.players, this.artwork, {
+        const {row, lead, tail, gap} = this.pill;
+        // Veme mirrors ordinary BoxLayouts onto every display. These buttons have
+        // their own per-monitor placement and menu, so do not mirror the row.
+        const content = new St.Widget({layout_manager: new Clutter.BinLayout()});
+        content.add_child(row);
+        this.button.add_child(content);
+        this.hint = new Hint(this.settings, this.button, this.pill.gap);
+        const panelServices = {
+            settings: this.settings,
+            getPriority: () => this._priority,
+            openPreferences: () => this.openPreferences(),
             pomodoro: this.pomodoro,
             weather: this.weather,
             clipboard: this.clipboard,
@@ -135,31 +92,35 @@ export default class Notchbar extends Extension {
             providers: this.providers,
             shelf: this.shelf,
             polydrop: this.polydrop,
-            providerIcon: provider => this._providerIcon(provider),
-        });
+            providerIcon,
+        };
+        this.panel = new Panel(this.button.menu, this.players, this.artwork, panelServices);
 
-        this.flight = new Flight([this.lead, this.tail]);
-        this.liquidDrop = new LiquidDrop(this.button, this.gap, this.panel, {
-            wings: [this.lead, this.tail],
-            getPassengers: () => this._wingFlights(),
+        this.flight = new Flight([lead, tail]);
+        this.liquidDrop = new LiquidDrop(this.button, this.pill.gap, this.panel, {
+            wings: [lead, tail],
+            getPassengers: () => this.pill.flights(this.panel),
+            hasCamera: () => !this.notch?.emulated,
         });
-        this.greeting = new DeviceGreeting(this.button, this.gap);
+        this.greeting = new DeviceGreeting(this.button, this.pill.gap, {
+            getTarget: monitorIndex => this.extraNotches?.getAnchorForMonitor(monitorIndex) ?? null,
+        });
         this._syncJoycons();
         this._syncBluetooth();
         this.shelfDrop = new ShelfDrop(this.button, uris => this._onFilesDropped(uris).catch(logError));
 
-        const origToggle = this.button.menu.toggle.bind(this.button.menu);
-        this.button.menu.toggle = () => {
-            if (this.button.menu.isOpen && this._hoverOpened &&
-                GLib.get_monotonic_time() - this._hoverOpenedAt < CLICK_GUARD_US)
-                return;
-            origToggle();
-        };
+        this._hover = new PopupHover(this.button, this.panel, this.settings);
 
         this.players.connectObject(
             'changed', () => this._update(),
-            'sources', () => this.panel.syncSources(),
-            'position', () => this.panel.updateTime(),
+            'sources', () => {
+                this.panel.syncSources();
+                this.extraNotches?.syncPanels();
+            },
+            'position', () => {
+                this.panel.updateTime();
+                this.extraNotches?.updateTime();
+            },
             this);
         this.artwork.connectObject('changed', () => this._updateCover(), this);
         this.pomodoro.connectObject(
@@ -171,20 +132,16 @@ export default class Notchbar extends Extension {
         this.polydrop.connectObject('finished', (_polydrop, transfer) =>
             Main.notify(`PolyDrop: ${transfer.device}`, transferStatus(transfer)), this);
         this.button.menu.connectObject('open-state-changed', (_menu, open) => {
-            if (open && PRIORITY_TABS[this._priority])
-                this.panel.setTab(PRIORITY_TABS[this._priority]);
-            this._syncHoverWatch(open);
             this._syncMotion();
             this.panel.sync();
             this.panel.syncSources();
             this._fly(open);
         }, this);
         this.button.connectObject(
-            'notify::hover', () => this._onButtonHover(),
             'notify::mapped', () => this._syncMotion(),
             this);
-        this.gap.connectObject('notify::visible', () => {
-            if (!this.gap.visible) {
+        this.pill.gap.connectObject('notify::visible', () => {
+            if (!this.pill.gap.visible) {
                 this.flight.reset();
                 this.liquidDrop.reset(false);
             }
@@ -192,7 +149,6 @@ export default class Notchbar extends Extension {
         }, this);
         this.settings.connectObject(
             'changed::show-title', () => this._syncTitle(),
-            'changed::hover-expand', () => this._onHoverSettingChanged(),
             'changed::pill-priority', () => this._updatePill(),
             'changed::joycon-greeting', () => this._syncJoycons(),
             'changed::device-greeting', () => this._syncBluetooth(),
@@ -205,8 +161,20 @@ export default class Notchbar extends Extension {
         Main.panel.addToStatusArea(this.uuid, this.button, 0, 'right');
         this.weatherIndicator = new WeatherIndicator(this.settings, this.weather);
         Main.panel.addToStatusArea(`${this.uuid}-weather`, this.weatherIndicator, -1, 'left');
-        this.notch = new Notch(this.settings, this.button, row, this.gap, this.lead, this.tail,
-            () => this.weatherIndicator?.place());
+        this.notch = new Notch(this.settings, this.button, row, gap, lead, tail,
+            () => this.weatherIndicator?.place(), () => this._syncTitle());
+        this.extraNotches = new ExtraNotches({
+            settings: this.settings,
+            players: this.players,
+            artwork: this.artwork,
+            visualizer: this.visualizer,
+            panelServices,
+            providerIcon,
+            idleIcon,
+            getPillState: () => this._pillState(),
+            onMotionChange: () => this._syncMotion(),
+            onMenuStateChanged: (monitorIndex, open) => this.greeting?.onMenuStateChanged(monitorIndex, open),
+        });
         this._pillRefreshId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, PILL_REFRESH_SECONDS, () => {
             if (this._priority === 'ai-waiting' || this._priority === 'ai-working')
                 this._updatePill();
@@ -222,6 +190,7 @@ export default class Notchbar extends Extension {
         this.artwork.setTrack(player?.title ? player : null);
         this._updatePill();
         this.panel.sync();
+        this.extraNotches?.syncPanels();
     }
 
     _joyconDevice(sides, name) {
@@ -284,10 +253,7 @@ export default class Notchbar extends Extension {
         this.panel.setTab('shelf');
     }
 
-    // Renders the collapsed pill for whichever task wins the priority ranking:
-    // AI waiting/working (agent icon + elapsed minutes + dot badges), media
-    // (cover + visualizer), pomodoro (timer icon + remaining time), or idle (the hub icon).
-    _updatePill() {
+    _computePillState() {
         const player = this.players.current;
         const mediaPlaying = !!(player?.playing && player.title);
         const sessions = this.aggregator.getSessions();
@@ -305,72 +271,62 @@ export default class Notchbar extends Extension {
         // A paused track keeps the button, or there would be no way to resume it.
         if (priority === 'idle' && player?.title)
             priority = 'media';
-        this._priority = priority;
 
         const ai = priority === 'ai-waiting' || priority === 'ai-working';
         const pomodoro = priority === 'pomodoro';
         const media = priority === 'media';
-        const idle = priority === 'idle';
+        const labelText = ai
+            ? formatElapsedMinutes(aiSession.startedAtMs)
+            : pomodoro ? clock(this.pomodoro.remainingSeconds) : '';
 
-        // Left wing: agent icon, timer icon, or the cover.
-        this.cover.actor.visible = media;
-        this.aiIcon.visible = ai;
-        this.statusIcon.visible = pomodoro || idle;
-        this.statusIcon.icon_name = idle ? IDLE_ICON : POMODORO_ICON;
-
-        // Right wing: the visualizer for media, a text label otherwise.
-        this.visualizer.actor.visible = media;
-        this.pillLabel.visible = ai || pomodoro;
+        let hintText = '';
+        let accessibleName = 'Notchbar';
         if (ai) {
-            this.aiIcon.gicon = this._providerIcon(aiSession.provider);
-            this.pillLabel.text = formatElapsedMinutes(aiSession.startedAtMs);
+            hintText = aiSession.title;
+            accessibleName = [aiSession.title, aiSession.provider].filter(Boolean).join(', ');
         } else if (pomodoro) {
-            this.pillLabel.text = clock(this.pomodoro.remainingSeconds);
-        }
-
-        if (ai) {
-            this.title.text = this.hint.text = aiSession.title;
-            this.button.accessible_name = [aiSession.title, aiSession.provider].filter(Boolean).join(', ');
-        } else if (pomodoro) {
-            this.title.text = this.hint.text = 'Pomodoro';
-            this.button.accessible_name = `Pomodoro, ${this.pillLabel.text} remaining`;
+            hintText = 'Pomodoro';
+            accessibleName = `Pomodoro, ${labelText} remaining`;
         } else if (media) {
-            this.title.text = this.hint.text = player.title;
-            this.button.accessible_name = [player.title, player.artist].filter(Boolean).join(', ');
-        } else {
-            this.title.text = this.hint.text = '';
-            this.button.accessible_name = 'Notchbar';
+            hintText = player.title;
+            accessibleName = [player.title, player.artist].filter(Boolean).join(', ');
         }
 
-        // Dot badges for the active tasks that did not win the pill.
-        this._syncDots(getDotBadges({
+        const dotColors = getDotBadges({
             aiActive: !!aiSession,
             mediaPlaying,
             pomodoroRunning,
             shelfFilled: this.shelf.items.length > 0,
             primaryPriority: priority,
-        }));
+        });
 
-        this._syncTitle();
-        this.notch.sync();
-        this._syncMotion();
+        return {
+            priority,
+            aiSession,
+            labelText,
+            hintText,
+            accessibleName,
+            dotColors,
+            pomodoroIcon: POMODORO_ICON,
+        };
     }
 
-    _syncDots(colors) {
-        const current = this._dotColors;
-        if (colors.length === current.length && colors.every((c, i) => c === current[i]))
-            return;
-        this._dotColors = colors;
-        this.dots.visible = colors.length > 0;
-        for (const dot of this.dots.get_children())
-            dot.destroy();
-        for (const color of colors) {
-            this.dots.add_child(new St.Widget({
-                style_class: 'np-pill-dot',
-                style: `width: 6px; height: 6px; border-radius: 3px; background-color: ${color};`,
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-        }
+    _pillState() {
+        return this._lastPillState ?? this._computePillState();
+    }
+
+    // Renders the collapsed pill for whichever task wins the priority ranking:
+    // AI waiting/working (agent icon + elapsed minutes + dot badges), media
+    // (cover + visualizer), pomodoro (timer icon + remaining time), or idle (the hub icon).
+    _updatePill() {
+        const state = this._computePillState();
+        this._lastPillState = state;
+        this._priority = state.priority;
+        this.title.text = this.hint.text = state.hintText;
+        this.button.accessible_name = state.accessibleName;
+        this._syncTitle();
+        this.notch.sync();
+        this.extraNotches?.updatePill(state);
     }
 
     _providerIcon(provider) {
@@ -384,42 +340,27 @@ export default class Notchbar extends Extension {
     }
 
     _updateCover() {
-        this.cover.sync(this.artwork);
+        this.pill.cover.sync(this.artwork);
         this.visualizer.accent = this.artwork.accent;
         this.panel.updateCover(this.artwork);
+        this.extraNotches?.updateCover(this.artwork);
     }
 
     // Only a button around the notch has the gap, and there the hint shows the title.
     _syncTitle() {
-        // Around the notch the button is a black bar that continues it, and nothing else while idle.
-        if (this._priority === 'idle')
-            this.statusIcon.visible = !this.gap.visible;
-        const change = this.gap.visible ? 'add_style_class_name' : 'remove_style_class_name';
+        const compact = this.notch?.compact ?? false;
+        const wrapped = this.pill.gap.visible;
+        const change = wrapped ? 'add_style_class_name' : 'remove_style_class_name';
         this.button[change]('np-wrapped');
         this.button.menu.actor[change]('np-below-notch');
-        this.title.visible = !this.gap.visible && this.settings.get_boolean('show-title');
+        this.title.visible = !wrapped && !compact && this._priority !== 'idle' && this.settings.get_boolean('show-title');
+        this.pill.sync(this._pillState(), compact);
         this._syncMotion();
-    }
-
-    _wingFlights() {
-        if (!this.gap.visible)
-            return [];
-        const flights = [];
-        const tab = PRIORITY_TABS[this._priority];
-        if (tab) {
-            const [lead, tail] = this.panel.landings(tab);
-            const shown = wing => wing.find(actor => actor.visible);
-            flights.push({from: shown([this.cover.actor, this.aiIcon, this.statusIcon]), ...lead, side: -1});
-            flights.push({from: shown([this.visualizer.actor, this.pillLabel]), ...tail, side: 1});
-        }
-        if (this.dots.visible)
-            flights.push({from: this.dots, side: 1});
-        return flights;
     }
 
     // Around the notch, both wings hide on open and travel inside the liquid morph.
     _fly() {
-        if (!this.gap.visible)
+        if (!this.pill.gap.visible)
             return;
         this.liquidDrop.syncPassengers();
     }
@@ -427,110 +368,23 @@ export default class Notchbar extends Extension {
     _syncMotion() {
         const player = this.players.current;
         const settings = St.Settings.get();
-        const visible = this.button.mapped && !Main.layoutManager.primaryMonitor?.inFullscreen;
-        const animate = visible && settings.enable_animations && !settings.reduced_motion;
+        const primaryVisible = this.button.mapped && !Main.layoutManager.primaryMonitor?.inFullscreen;
+        const extraVisible = this.extraNotches?.hasVisibleMedia() ?? false;
+        const animate = (primaryVisible || extraVisible) && settings.enable_animations && !settings.reduced_motion;
         // The visualizer only owns the right wing in the media priority, so the
         // spectrum is only listened to while the pill actually shows it.
         const play = !!(animate && this._priority === 'media' && player?.playing && player.title);
-        this.artwork.setMode({play, large: this.button.menu.isOpen});
-        this.spectrum.listen(play ? player : null);
-        this.visualizer.sync(play, animate);
-        this.title.sync(play, animate && this.title.visible);
-    }
-
-    _clearHoverTimers() {
-        if (this._openTimer) {
-            GLib.source_remove(this._openTimer);
-            this._openTimer = 0;
-        }
-        if (this._collapseTimer) {
-            GLib.source_remove(this._collapseTimer);
-            this._collapseTimer = 0;
-        }
-    }
-
-    _onHoverSettingChanged() {
-        if (!this.settings.get_boolean('hover-expand')) {
-            this._clearHoverTimers();
-            this._hoverOpened = false;
-        } else if (this.button.menu.isOpen) {
-            this._syncHoverWatch(true);
-        }
-    }
-
-    _onButtonHover() {
-        if (!this.settings?.get_boolean('hover-expand'))
-            return;
-        if (this.button.hover && !this.button.menu.isOpen) {
-            if (!this._openTimer) {
-                this._openTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_OPEN_DELAY_MS, () => {
-                    this._openTimer = 0;
-                    if (this.button?.mapped && this.button.visible && this.button.hover &&
-                        !this.button.menu.isOpen && this.settings?.get_boolean('hover-expand')) {
-                        this._hoverOpened = true;
-                        this._hoverOpenedAt = GLib.get_monotonic_time();
-                        this.button.menu.open(PopupAnimation.FULL);
-                    }
-                    return GLib.SOURCE_REMOVE;
-                });
-            }
-        } else if (!this.button.hover && this._openTimer) {
-            GLib.source_remove(this._openTimer);
-            this._openTimer = 0;
-        }
-    }
-
-    _pointerInside() {
-        if (this.button.hover || this.button.menu.actor.hover || this.button.menu.box.hover)
-            return true;
-        const [px, py] = global.get_pointer();
-        const inActor = (actor, padX = 0, padTop = 0, padBottom = 0) => {
-            if (!actor?.mapped)
-                return false;
-            const [ax, ay] = actor.get_transformed_position();
-            const [aw, ah] = actor.get_transformed_size();
-            return px >= ax - padX && px <= ax + aw + padX &&
-                   py >= ay - padTop && py <= ay + ah + padBottom;
-        };
-        return inActor(this.button, 4, 4, 16) || inActor(this.button.menu.actor, 6, 16, 6);
-    }
-
-    _syncHoverWatch(open) {
-        if (this._collapseTimer) {
-            GLib.source_remove(this._collapseTimer);
-            this._collapseTimer = 0;
-        }
-        if (!open) {
-            this._hoverOpened = false;
-            return;
-        }
-        if (!this.settings?.get_boolean('hover-expand'))
-            return;
-        // Track leave only when opened by hover or while the pointer is on the island.
-        if (!this._hoverOpened && !this._pointerInside())
-            return;
-        this._lastInsideTime = GLib.get_monotonic_time();
-        this._collapseTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_CHECK_INTERVAL_MS, () => {
-            if (!this.button?.menu?.isOpen || !this.settings?.get_boolean('hover-expand')) {
-                this._collapseTimer = 0;
-                return GLib.SOURCE_REMOVE;
-            }
-            const now = GLib.get_monotonic_time();
-            if (this._pointerInside() || this.panel?.isDragging) {
-                this._lastInsideTime = now;
-                return GLib.SOURCE_CONTINUE;
-            }
-            if (now - this._lastInsideTime >= HOVER_CLOSE_DELAY_US) {
-                this._collapseTimer = 0;
-                this.button.menu.close(PopupAnimation.FULL);
-                return GLib.SOURCE_REMOVE;
-            }
-            return GLib.SOURCE_CONTINUE;
-        });
+        const large = this.button.menu.isOpen || (this.extraNotches?.hasOpenMenu() ?? false);
+        this.artwork.setMode({play, large});
+        const showSpectrum = play && ((primaryVisible && !this.notch?.compact) || extraVisible);
+        this.spectrum.listen(showSpectrum ? player : null);
+        this.visualizer.sync(showSpectrum, animate);
+        this.title.sync(play, animate && primaryVisible && this.title.visible);
     }
 
     disable() {
-        this._clearHoverTimers();
+        this._hover.destroy();
+        this._hover = null;
         if (this._pillRefreshId) {
             GLib.source_remove(this._pillRefreshId);
             this._pillRefreshId = 0;
@@ -549,7 +403,7 @@ export default class Notchbar extends Extension {
         this.polydrop.disconnectObject(this);
         this.button.menu.disconnectObject(this);
         this.button.disconnectObject(this);
-        this.gap.disconnectObject(this);
+        this.pill.gap.disconnectObject(this);
 
         this.joycons?.destroy();
         this.joycons = null;
@@ -563,6 +417,8 @@ export default class Notchbar extends Extension {
         this.flight = null;
         this.shelfDrop.destroy();
         this.shelfDrop = null;
+        this.extraNotches?.destroy();
+        this.extraNotches = null;
         this.notch.destroy();
         this.notch = null;
         this.weatherIndicator.destroy();
@@ -570,26 +426,13 @@ export default class Notchbar extends Extension {
         this.visualizer.stop();
         this.visualizer = null;
 
-        this.aiIcon.destroy();
-        this.aiIcon = null;
-        this.statusIcon.destroy();
-        this.statusIcon = null;
-        this.lead.destroy();
-        this.lead = null;
-        this.gap.destroy();
-        this.gap = null;
-        this.pillLabel.destroy();
-        this.pillLabel = null;
-        this.dots.destroy();
-        this.dots = null;
-        this.tail.destroy();
-        this.tail = null;
         // Takes the panel with its menu. The views in there disconnect from the services, so
         // those go after it.
         this.button.destroy();
         this.button = null;
         this.panel = null;
-        this.cover = null;
+        this.pill = null;
+        this._lastPillState = null;
         this.title = null;
         this.hint.destroy();
         this.hint = null;

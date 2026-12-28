@@ -4,6 +4,8 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import {displayPreferences} from './ui/displayPreferences.js';
+
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
 const PRIORITY_OPTIONS = [
     ['ai', 'AI first', 'Active AI agents take priority over playing music'],
@@ -43,22 +45,32 @@ export default class NotchbarPreferences extends ExtensionPreferences {
     async fillPreferencesWindow(window) {
         const settings = this.getSettings();
 
-        const bar = new Adw.PreferencesGroup({title: 'Top Bar'});
-        for (const [key, title, subtitle] of [
-            ['wrap-notch', 'Wrap around the notch', 'When off, the song looks the same on every screen'],
-            ['show-title', 'Show the song title', 'Around the notch, it appears below the bar when you hover over the song'],
-            ['hover-expand', 'Auto-expand on hover', 'Expand the player panel when hovering over the indicator'],
+        const switches = (title, rows) => {
+            const group = new Adw.PreferencesGroup({title});
+            for (const [key, label, subtitle] of rows) {
+                const row = new Adw.SwitchRow({title: label, subtitle});
+                settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+                group.add(row);
+            }
+            return group;
+        };
+        const defaults = switches('Automatic placement', [
+            ['wrap-notch', 'Wrap around the notch', 'In Automatic mode, use the built-in camera cutout when available'],
+            ['extra-display-notch', 'Notch on extra displays', 'In Automatic mode, extend the notch to Veme’s extra top bars when wrapping is on'],
+        ]);
+        const bar = switches('Top bar', [
+            ['show-title', 'Show the song title', 'Show the title beside the cover or below the notch on hover'],
+            ['open-dashboard', 'Open on the dashboard', 'Turn off to open the tab for the current top bar activity'],
+            ['hover-expand', 'Auto-expand on hover', 'Expand the panel when hovering over the indicator'],
+            ['weather-in-bar', 'Weather beside the clock', 'Show the current conditions and temperature'],
+            ['date-on-left', 'Move the clock to the left', 'A simulated notch always keeps the center clear'],
+            ['hide-activities', 'Hide Activities', 'Hide the workspace dots in the top bar'],
+        ]);
+        const animations = switches('Animations', [
             ['animated-covers', 'Animated covers', 'Sends the artist and album to Apple Music to find a moving cover. Needs ffmpeg'],
             ['joycon-greeting', 'Joy-Con animation', 'Show Switch 2 Joy-Cons under the bar when they connect. Needs the joy2con driver'],
             ['device-greeting', 'Bluetooth device animation', 'Show headphones, speakers and keyboards under the bar when they connect. Needs pictures of them, see the README'],
-            ['weather-in-bar', 'Weather next to the time', 'Show the weather icon and temperature beside the date and time'],
-            ['date-on-left', 'Move date to the left', 'Place the system date and clock on the left side of the top bar'],
-            ['hide-activities', 'Hide Activities button', 'Hide the top-left workspace dots so the date and time move all the way left'],
-        ]) {
-            const row = new Adw.SwitchRow({title, subtitle});
-            settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
-            bar.add(row);
-        }
+        ]);
 
         const priorityKeys = PRIORITY_OPTIONS.map(([key]) => key);
         const priorityRow = new Adw.ComboRow({
@@ -227,12 +239,17 @@ export default class NotchbarPreferences extends ExtensionPreferences {
         rebuildEndpoints();
 
         ai.add(makeSpinRow('ai-completed-ttl-seconds',
-            'AI completed TTL', 'Seconds a finished agent session is kept', 60, 3600, 60));
+            'Keep finished sessions', 'Seconds before a completed session disappears', 60, 3600, 60));
 
-        const page = new Adw.PreferencesPage();
-        page.add(bar);
-        page.add(utilities);
-        page.add(ai);
-        window.add(page);
+        for (const [title, icon, groups] of [
+            ['Panel', 'preferences-desktop-display-symbolic', [displayPreferences(window, settings), defaults, bar]],
+            ['Utilities', 'applications-utilities-symbolic', [utilities, animations]],
+            ['AI', 'starred-symbolic', [ai]],
+        ]) {
+            const page = new Adw.PreferencesPage({title, icon_name: icon});
+            for (const group of groups)
+                page.add(group);
+            window.add(page);
+        }
     }
 }

@@ -7,11 +7,16 @@
 // stops at once: a spring eases towards a new target, and is damped enough to settle, not to wobble.
 
 export const CARD = {width: 260, height: 212};
+// Two standalone Bluetooth devices connecting or disconnecting within this window animate together.
+export const PAIR_WINDOW_US = 3_000_000;
 
 const STEP = 1 / 240;
 // The room between two parts, before and after they dock.
 const APART = 40;
 const DOCKED = 1;
+const MIXED_DOCKED = 10;
+const MIXED_APART = 22;
+const PAIR_MAX_WIDTH = CARD.width - 24;
 // How much a part leans before it is in place, and up to which width: wider ones sweep too far.
 const LEAN = 11;
 const LEAN_WIDTH = 90;
@@ -66,10 +71,83 @@ export class Spring {
     }
 }
 
+export function canPairDevices(first, second) {
+    if (!first || !second || first.id === second.id)
+        return false;
+    if (first.id === 'joycon' || second.id === 'joycon')
+        return false;
+    return !first.poses && !second.poses &&
+        first.layers?.length === 1 && second.layers?.length === 1;
+}
+
+/**
+ * Combines two standalone single-layer devices into one paired card descriptor.
+ * Places the wider device on the left (e.g., keyboard left, mouse right).
+ */
+export function combineDevices(first, second) {
+    const firstLayer = first.layers[0];
+    const secondLayer = second.layers[0];
+    const ordered = firstLayer.width >= secondLayer.width
+        ? [[first, firstLayer], [second, secondLayer]]
+        : [[second, secondLayer], [first, firstLayer]];
+    return {
+        id: [first.id, second.id].sort().join('+'),
+        name: `${ordered[0][0].name} and ${ordered[1][0].name}`,
+        paired: true,
+        layers: ordered.map(([device, layer]) => ({...layer, name: device.id})),
+    };
+}
+
+/**
+ * Computes centered horizontal positions and scales for a row of parts.
+ * Identical-size parts keep scale 1 (matching Joy-Cons exactly). Mixed-size
+ * parts match visual heights and fit comfortably within `maxWidth`.
+ */
+export function pairLayout(sizes, gap, maxWidth = PAIR_MAX_WIDTH) {
+    if (sizes.length === 1)
+        return [{x: 0, scale: 1, width: sizes[0].width, height: sizes[0].height}];
+    const sameSize = sizes.every(s => s.width === sizes[0].width && s.height === sizes[0].height);
+    if (sameSize) {
+        const w = sizes[0].width;
+        const h = sizes[0].height;
+        return sizes.map((_, i) => ({
+            x: (i * 2 - 1) * (w + gap) / 2,
+            scale: 1,
+            width: w,
+            height: h,
+        }));
+    }
+    // Match visual height to the shorter device, then fit total width inside maxWidth.
+    const refHeight = Math.min(...sizes.map(s => s.height));
+    const matched = sizes.map(s => {
+        const scale = s.height > 0 ? Math.min(1, refHeight / s.height) : 1;
+        return {scale, width: s.width * scale, height: s.height * scale};
+    });
+    const totalGap = gap * (sizes.length - 1);
+    const totalWidth = matched.reduce((sum, m) => sum + m.width, 0) + totalGap;
+    const fit = totalWidth > maxWidth && totalWidth > totalGap
+        ? (maxWidth - totalGap) / (totalWidth - totalGap)
+        : 1;
+    const finalItems = matched.map(m => ({
+        scale: m.scale * fit,
+        width: m.width * fit,
+        height: m.height * fit,
+    }));
+    const finalTotal = finalItems.reduce((sum, m) => sum + m.width, 0) + totalGap;
+    let cursor = -finalTotal / 2;
+    return finalItems.map(item => {
+        const x = cursor + item.width / 2;
+        cursor += item.width + gap;
+        return {x, scale: item.scale, width: item.width, height: item.height};
+    });
+}
+
 export class GreetingMotion {
     /** `width` is that of one part. When `still`, everything only fades. */
-    constructor(width, still = false, height = width) {
+    constructor(width, still = false, height = width, partSizes = null) {
         this._width = width;
+        this._height = height;
+        this._partSizes = new Map(partSizes ? Object.entries(partSizes) : []);
         this._wide = width > 1.5 * height;
         this._lean = LEAN * Math.min(1, LEAN_WIDTH / width);
         this._still = still;
@@ -91,11 +169,56 @@ export class GreetingMotion {
         this._departing = new Set();
     }
 
+    _sizeOf(name) {
+        return this._partSizes.get(name) ?? {width: this._width, height: this._height};
+    }
+
+    _isMixed(names) {
+        if (names.length < 2)
+            return false;
+        const first = this._sizeOf(names[0]);
+        return names.some(name => {
+            const s = this._sizeOf(name);
+            return s.width !== first.width || s.height !== first.height;
+        });
+    }
+
+    _layoutFor(names, docked = true) {
+        const mixed = this._isMixed(names);
+        const gap = mixed ? (docked ? MIXED_DOCKED : MIXED_APART) : (docked ? DOCKED : APART);
+        const maxWidth = mixed ? (docked ? PAIR_MAX_WIDTH : CARD.width - 12) : PAIR_MAX_WIDTH;
+        const placed = pairLayout(names.map(name => this._sizeOf(name)), gap, maxWidth);
+        return new Map(names.map((name, i) => [name, placed[i]]));
+    }
+
+    _leanFor(name) {
+        const {width} = this._sizeOf(name);
+        return LEAN * Math.min(1, LEAN_WIDTH / Math.max(1, width));
+    }
+
+    /** Renames an existing part in place (used when a solo device card upgrades to a paired card). */
+    renamePart(from, to) {
+        if (from === to || !this._parts.has(from) || this._parts.has(to))
+            return;
+        this._parts.set(to, this._parts.get(from));
+        this._parts.delete(from);
+        if (this._partSizes.has(from)) {
+            this._partSizes.set(to, this._partSizes.get(from));
+            this._partSizes.delete(from);
+        }
+    }
+
     /** Shows these one or two parts, the left one first. Those that are new come out of the bar. */
-    show(names) {
+    show(names, partSizes = null) {
+        if (partSizes) {
+            for (const [name, size] of Object.entries(partSizes))
+                this._partSizes.set(name, size);
+        }
         const pair = names.length > 1;
+        const mixed = this._isMixed(names);
         const early = this._parts.size === 0;
         const wasDeparting = this._departing.size > 0;
+        const layout = this._layoutFor(names, Boolean(this._still || this._docked));
         let news = false;
         this._splitAt = undefined;
         this._fadeAt = undefined;
@@ -103,29 +226,36 @@ export class GreetingMotion {
         this._kept.clear();
         names.forEach((name, i) => {
             const sign = pair ? i * 2 - 1 : 0;
-            const place = sign * (this._width + (this._still || this._docked ? DOCKED : APART)) / 2;
+            const slot = layout.get(name) ?? {x: 0, scale: 1};
+            const place = slot.x;
+            const targetScale = slot.scale;
+            const partSize = this._sizeOf(name);
+            const isWide = partSize.width > 1.5 * partSize.height;
+            const partLean = this._leanFor(name);
             let part = this._parts.get(name);
             if (!part) {
                 news = true;
                 const side = sign || (name === 'right' ? 1 : -1);
-                const lean = side * this._lean;
+                const lean = side * partLean;
                 // Pairs fan out. A wide keyboard travels sideways with very little roll.
-                const offset = pair ? -sign * 15 : side * (this._wide ? 52 : 20);
+                const offset = pair ? -sign * (mixed ? 10 : 15) : side * (isWide ? 52 : 20);
                 part = {
                     x: new Spring(place + (this._still || !early ? 0 : offset), place, 0.5, 0.95),
                     // Rides in with the card and lags behind it, or falls in alone when that is there.
                     y: new Spring(this._still ? 0 : early ? -46 : -CARD.height, 0, 0.52, 0.95),
                     angle: new Spring(this._still ? 0 : lean * (early ? 1.8 : 1), pair ? lean * 0.5 : 0, 0.56, 0.9),
-                    scale: new Spring(1, 1, 0.44, 0.92),
+                    scale: new Spring(this._still ? targetScale : 1, targetScale, 0.44, 0.92),
                     opacity: new Spring(1, 1, 0.4, 1),
                     desaturate: new Spring(0, 0, 0.34, 1),
                     side: sign,
                 };
+                if (mixed && !this._still)
+                    part.scale.place(targetScale);
                 this._parts.set(name, part);
             } else {
                 part.from = undefined;
                 part.y.target = 0;
-                part.scale.target = 1;
+                part.scale.target = targetScale;
                 part.opacity.target = 1;
                 part.desaturate.target = 0;
                 if (!pair)
@@ -135,8 +265,9 @@ export class GreetingMotion {
             part.side = sign;
             part.x.target = place;
             if (pair && !this._docked)
-                part.angle.target = sign * this._lean * 0.5;
+                part.angle.target = sign * partLean * 0.5;
         });
+        this._pairOrder = pair ? [...names] : null;
         this._return();
         if ((!news && !wasDeparting) || this._still)
             return;
@@ -155,7 +286,11 @@ export class GreetingMotion {
      * paired), and `kept` are those that stay connected. Kept parts glide to the center and gleam;
      * removed parts separate, tilt, dim and fade out.
      */
-    leave(names, kept = []) {
+    leave(names, kept = [], partSizes = null) {
+        if (partSizes) {
+            for (const [name, size] of Object.entries(partSizes))
+                this._partSizes.set(name, size);
+        }
         const early = this._parts.size === 0;
         const pair = names.length > 1 || this._parts.size > 1;
         this._dockAt = undefined;
@@ -166,23 +301,23 @@ export class GreetingMotion {
             if (!this._kept.has(name))
                 this._departing.add(name);
         }
+        const dockedLayout = this._layoutFor(names, true);
+        const keptList = [...this._kept];
+        const keptLayout = keptList.length ? this._layoutFor(keptList, true) : new Map();
 
         names.forEach((name, i) => {
             const sign = pair ? (name === 'left' ? -1 : name === 'right' ? 1 : i * 2 - 1) : 0;
-            const docked = sign * (this._width + DOCKED) / 2;
-            const keptList = [...this._kept];
-            const keepIndex = keptList.indexOf(name);
-            const keptX = keepIndex >= 0 && keptList.length > 1
-                ? (keepIndex * 2 - 1) * (this._width + DOCKED) / 2
-                : 0;
+            const slot = dockedLayout.get(name) ?? {x: 0, scale: 1};
+            const keepSlot = keptLayout.get(name) ?? {x: 0, scale: 1};
+            const targetX = this._still && this._kept.size ? keepSlot.x : slot.x;
+            const targetScale = this._still && this._kept.size ? keepSlot.scale : slot.scale;
             let part = this._parts.get(name);
             if (!part) {
-                const startX = this._still && this._kept.size ? keptX : docked;
                 part = {
-                    x: new Spring(startX, startX, 0.48, 0.94),
+                    x: new Spring(targetX, targetX, 0.48, 0.94),
                     y: new Spring(this._still ? 0 : early ? -46 : -CARD.height, 0, 0.5, 0.95),
                     angle: new Spring(0, 0, 0.52, 0.92),
-                    scale: new Spring(1, 1, 0.44, 0.92),
+                    scale: new Spring(targetScale, targetScale, 0.44, 0.92),
                     opacity: new Spring(this._still && this._departing.has(name) && this._kept.size ? 0 : 1,
                         this._still && this._departing.has(name) && this._kept.size ? 0 : 1, 0.4, 1),
                     desaturate: new Spring(this._still && this._departing.has(name) ? 1 : 0,
@@ -198,6 +333,7 @@ export class GreetingMotion {
                 part.sign = sign;
             }
         });
+        this._pairOrder = pair ? [...names] : null;
         this._docked = false;
         this._return();
         if (this._still) {
@@ -216,29 +352,33 @@ export class GreetingMotion {
 
     _beginSplit() {
         this._splitAt = undefined;
-        const pair = this._parts.size > 1;
+        const allNames = this._pairOrder ?? [...this._parts.keys()];
+        const pair = allNames.length > 1;
         const keptList = [...this._kept];
+        const dockedLayout = this._layoutFor(allNames, true);
+        const keptLayout = keptList.length ? this._layoutFor(keptList, true) : new Map();
         for (const [name, part] of this._parts) {
             part.from = undefined;
             if (this._kept.has(name)) {
-                const idx = keptList.indexOf(name);
+                const slot = keptLayout.get(name) ?? {x: 0, scale: 1};
                 part.x.damping = 1;
-                part.x.target = keptList.length > 1 ? (idx * 2 - 1) * (this._width + DOCKED) / 2 : 0;
+                part.x.target = slot.x;
                 part.y.target = 0;
                 part.angle.target = 0;
-                part.scale.target = 1;
+                part.scale.target = slot.scale;
                 part.opacity.target = 1;
                 part.desaturate.target = 0;
                 continue;
             }
             const side = pair ? (part.side || (name === 'right' ? 1 : -1)) : 0;
-            const gap = keptList.length ? LEAVE_DETACH : LEAVE_PAIR_GAP;
+            const slot = dockedLayout.get(name) ?? {x: 0, scale: 1};
+            const gap = keptList.length ? LEAVE_DETACH : (this._isMixed(allNames) ? 10 : LEAVE_PAIR_GAP);
             part.x.damping = 1;
-            part.x.target = pair ? side * ((this._width + DOCKED) / 2 + gap) : 0;
+            part.x.target = pair ? slot.x + side * gap : 0;
             part.y.target = 0;
             part.angle.target = 0;
             part.scale.damping = 1;
-            part.scale.target = LEAVE_SCALE;
+            part.scale.target = slot.scale * LEAVE_SCALE;
         }
         this._fadeAt = this._time + FADE_AFTER;
         if (this._kept.size) {
@@ -313,15 +453,20 @@ export class GreetingMotion {
         const since = this._time - this._dockAt;
         const back = 4 * easeInOut(Math.min(1, since / DRAW_BACK));
         const pull = Math.max(0, since - DRAW_BACK) / PULL;
-        const parts = [...this._parts.values()];
-        for (const part of parts) {
-            part.from ??= {x: part.x.value, angle: part.angle.value};
-            const {x, angle, sign, from} = part;
-            const place = sign * (this._width + DOCKED) / 2;
+        const names = this._pairOrder ?? [...this._parts.keys()];
+        const layout = this._layoutFor(names, true);
+        for (const name of names) {
+            const part = this._parts.get(name);
+            if (!part)
+                continue;
+            part.from ??= {x: part.x.value, angle: part.angle.value, scale: part.scale.value};
+            const {x, angle, scale, sign, from} = part;
+            const slot = layout.get(name) ?? {x: 0, scale: 1};
             const force = easeInOut(Math.min(1, pull));
             const start = from.x + sign * back;
-            x.place(start + (place - start) * force);
+            x.place(start + (slot.x - start) * force);
             angle.place(from.angle * (1 - force));
+            scale.place(from.scale + (slot.scale - from.scale) * force);
         }
         if (pull >= 1) {
             this._docked = true;

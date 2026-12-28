@@ -10,6 +10,13 @@ export const DOT_COLORS = {
     shelf: '#2ec27e',
 };
 
+export const PRIORITY_TABS = {'ai-waiting': 'ai', 'ai-working': 'ai', media: 'media', pomodoro: 'utilities'};
+
+// In follow mode an idle pill keeps the last tab.
+export function openingTab(priority, dashboard) {
+    return dashboard ? 'home' : PRIORITY_TABS[priority] ?? null;
+}
+
 export const PRIORITY_MODES = ['ai', 'waiting', 'music'];
 
 /**

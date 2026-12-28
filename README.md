@@ -1,6 +1,6 @@
 <h1 align="center">Notchbar</h1>
 
-<p align="center">Music, clipboard, a file shelf, system stats and AI agents, one click away in the GNOME top bar.</p>
+<p align="center">A GNOME top bar dashboard for music, weather, focus timers, files, clipboard history, system stats and AI agents.</p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/GNOME-51-3584e4?style=for-the-badge&labelColor=161616&logo=gnome&logoColor=white" alt="GNOME 51"></a>
@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/tour.webp" width="640" alt="The panel open under the top bar, going through the Media, Utilities, Monitor and AI tabs">
+  <img src="docs/preview-dashboard.png" width="622" alt="Home showing “Good day, Alex”, current weather, playback, a focus timer, agent activity, system meters and shortcuts">
 </p>
 
 <p align="center">
@@ -19,20 +19,29 @@
   <a href="#privacy">Privacy</a>
 </p>
 
-Press play and the song takes its place in the top bar: the cover, the title, and a little spectrum that moves
-with the music. Click it, or hover over it, and the whole panel drops down.
+Click or hover over Notchbar to open **Home**. With Veme active, the dashboard uses its teal accents,
+rounded controls and dark surfaces. Other Shell themes keep their own colours.
 
 ## Preview
 
-The button shows whatever matters most right now: an agent that needs you, then the music, then a running timer.
+### Home
 
-| Playing music | An agent needs you |
-| :---: | :---: |
-| <img src="docs/preview-bar.png" height="32" alt="The top bar with a cover, the song title and a spectrum"> | <img src="docs/preview-bar-ai.png" height="32" alt="The top bar with an agent icon, the task title and the elapsed minutes"> |
+- **Greeting.** Notchbar greets you by your GNOME display name, falling back to your login name. It says
+  “Good morning” before noon, “Good day” from noon to 6 PM and “Good evening” from 6 PM, in your local time.
+- **Weather.** See the temperature, city and conditions next to your greeting. Click to open GNOME Weather.
+  If you haven't picked a city yet, click **Set up weather**. Turning off **Weather beside the clock**
+  leaves the dashboard weather visible.
+- **Playback and focus.** Control the current track, seek through it, or start and pause a focus timer.
+  The player appears when a track is available.
+- **Shortcuts.** Click the agent card or system meters to open the detailed view. Clipboard and Shelf show
+  item counts so copied text and filenames stay private until you open them.
+
+Home opens by default. Turn off **Open on the dashboard** in [Settings](#settings) to follow the top bar
+activity instead. Dropping files always opens Shelf.
 
 ### Media
 
-<img src="docs/preview-media.png" width="430" alt="The Media tab with a cover, a seek bar and playback buttons">
+<img src="docs/preview-media.png" width="622" alt="The Media tab with a cover, a seek bar and playback buttons">
 
 - Seek, skip, shuffle and repeat without leaving what you're doing. Hills in the colours of the cover roll along the
   seek bar while the music plays.
@@ -42,7 +51,7 @@ The button shows whatever matters most right now: an agent that needs you, then 
 
 ### Utilities
 
-<img src="docs/preview-utilities.png" width="600" alt="The Utilities tab with a timer, the weather and the clipboard history">
+<img src="docs/preview-utilities.png" width="622" alt="The Utilities tab with a timer, the weather and the clipboard history">
 
 - A Pomodoro timer with quick presets, 25, 5 and 15 minutes by default.
 - The current weather for your GNOME Weather location, also beside the date in the top bar.
@@ -64,13 +73,14 @@ app does not know about the shelf; it works anyway.
 
 ### Monitor
 
-<img src="docs/preview-monitor.png" width="430" alt="The Monitor tab with processor, memory, temperature, network and local IP">
+<img src="docs/preview-monitor.png" width="622" alt="The Monitor tab with processor, memory, temperature, network and local IP">
 
-Processor, memory, temperature, network speed and your local IP address. They are read only while the tab is open.
+Home and Monitor share live processor, memory, storage and temperature readings. Monitor also shows network
+speed, local IP and fan controls where available. Stats polling stops when both views are closed.
 
 ### AI
 
-<img src="docs/preview-ai.png" width="510" alt="The AI tab with the limits and usage of a provider, above three agent sessions">
+<img src="docs/preview-ai.png" width="622" alt="The AI tab with the limits and usage of a provider, above an agent session">
 
 - Running [T3 Code](https://t3.codes) threads show up by themselves, read from its local database with the `sqlite3` tool.
 - The card has the session and weekly limits of each provider, with its tokens, sessions and estimated cost.
@@ -159,10 +169,34 @@ connect. For others, set it by address:
 
 ## Settings
 
-Most of these are in the extension's preferences. The keys are all under `org.gnome.shell.extensions.notchbar`:
+Click the gear beside the weather on Home or open **Extensions → Notchbar → Preferences**.
+
+### Choose a view for each monitor
+
+In **Panel → Displays**, select a **Monitor**, then choose its **Top bar view**. Repeat for each display.
+Notchbar remembers the choice by connector, so changing which monitor is primary keeps your choices in place.
+
+| View | What appears in the top bar |
+| --- | --- |
+| **Automatic** | Uses the settings under **Automatic placement**. |
+| **Notch** | Centers the button around the camera cutout or creates a simulated notch on a flat display. |
+| **AppIndicator** | Shows a compact native Shell button on the right. It opens the same dashboard without a separate tray service. |
+
+For extra monitors, enable **Show on all displays** in Veme. For example, you can use **Notch** on a laptop
+and **AppIndicator** on an external monitor.
+
+<img src="docs/preview-preferences.png" width="520" alt="Notchbar preferences showing Monitor and Top bar view in the Displays group">
+
+### Settings reference
+
+Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 
 | Key | What it does |
 | --- | --- |
+| `monitor-views` | Per-connector choices of `notch` or `indicator`. Unlisted connectors use Automatic. |
+| `open-dashboard` | Open Home by default. Turn off to follow the top bar activity. |
+| `wrap-notch` | Use a physical cutout when available in Automatic mode. |
+| `extra-display-notch` | Extend automatic wrapping to Veme’s extra displays. |
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
 | `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
 | `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |
@@ -185,10 +219,9 @@ Most of these are in the extension's preferences. The keys are all under `org.gn
 On a MacBook running [Aurora Silicon](https://aurorasilicon.org), the song wraps around the notch: cover on the left,
 spectrum on the right. Hover over it and both move down into the panel as that opens, or turn
 off **Auto-expand on hover** to show the title under the bar instead. You can also move the system date and clock to the
-left side of the top bar (**Move date to the left**) and hide the workspace dots (**Hide Activities button**).
+left side of the top bar (**Move the clock to the left**) and hide the workspace dots (**Hide Activities**).
 
-Rather have the song look the same on every screen? Turn off **Wrap around the notch** in the preferences. **Show the song
-title** is there too, for a bar with only the cover and the spectrum.
+A simulated notch moves the clock to the left to keep the center clear.
 
 ## Works with your player
 
@@ -197,11 +230,11 @@ Spotify, Firefox, Celluloid, and anything else that shows up in GNOME's own medi
 ## Install
 
 Notchbar needs GNOME 51. The moving covers use `ffmpeg`, and the spectrum uses PipeWire's command line tools
-(`pipewire-utils` on Fedora). The weather in the Utilities tab uses `libgweather` 4 (`GWeather-4.0` typelib,
+(`pipewire-utils` on Fedora). Weather in Home and Utilities uses `libgweather` 4 (`GWeather-4.0` typelib,
 `libgweather-4-devel` on Fedora); without it the extension still loads, but the weather stays unavailable.
 
 ```sh
-git clone https://github.com/v4sj4n/gnome-now-playing.git
+git clone --branch notchbar-wip https://github.com/v4sj4n/gnome-now-playing.git
 cd gnome-now-playing
 make install-user
 ```
@@ -222,11 +255,14 @@ Put on something good.
 make install-user                             # into ~/.local
 make install DESTDIR="$pkgdir" PREFIX=/usr    # into a package
 make check                                    # the tests, with gjs
+make zip                                      # package with zip or bsdtar
 ```
 
 It runs on `libsoup3` and `glycin` (`glycin-libs` on Fedora) with their GObject introspection data, next to the tools
 above.
 </details>
+
+See the [UI guide](docs/ui.md) for the tab registry, shared widgets and multi-display lifecycle.
 
 ## Licence
 

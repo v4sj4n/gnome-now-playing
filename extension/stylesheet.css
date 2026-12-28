@@ -1,6 +1,3 @@
-/* Colours, radii and button states come from the shell theme (.popup-menu-content,
-   .button, .icon-button, .slider); this file only lays things out. */
-
 /* Top bar button */
 .np-bar {
     spacing: 8px;
@@ -34,7 +31,8 @@
 }
 
 /* Matches Veme's top bar pill styling while keeping a solid black notch. */
-#panel .panel-button.np-wrapped {
+#panel .panel-button.np-wrapped,
+.np-extra-notch .panel-button.np-wrapped {
     /* The shell fades between whole styles, so the notch would come back after the liquid has gone. */
     transition-duration: 0ms;
     color: #e7f2f2 !important;
@@ -49,14 +47,18 @@
 }
 
 #panel .panel-button.np-wrapped:hover,
-#panel .panel-button.np-wrapped:focus {
+#panel .panel-button.np-wrapped:focus,
+.np-extra-notch .panel-button.np-wrapped:hover,
+.np-extra-notch .panel-button.np-wrapped:focus {
     background-color: #000000 !important;
     border-color: rgba(210, 238, 240, 0.22);
     box-shadow: 0 3px 12px 0 rgba(0, 0, 0, 0.42) !important;
 }
 
 #panel .panel-button.np-wrapped:active,
-#panel .panel-button.np-wrapped:checked {
+#panel .panel-button.np-wrapped:checked,
+.np-extra-notch .panel-button.np-wrapped:active,
+.np-extra-notch .panel-button.np-wrapped:checked {
     background-color: #000000 !important;
     border-color: rgba(133, 206, 209, 0.32);
     box-shadow: 0 3px 12px 0 rgba(0, 0, 0, 0.42) !important;
@@ -67,7 +69,12 @@
 #panel .panel-button.np-wrapped.np-wings-hidden:hover,
 #panel .panel-button.np-wrapped.np-wings-hidden:focus,
 #panel .panel-button.np-wrapped.np-wings-hidden:active,
-#panel .panel-button.np-wrapped.np-wings-hidden:checked {
+#panel .panel-button.np-wrapped.np-wings-hidden:checked,
+.np-extra-notch .panel-button.np-wrapped.np-wings-hidden,
+.np-extra-notch .panel-button.np-wrapped.np-wings-hidden:hover,
+.np-extra-notch .panel-button.np-wrapped.np-wings-hidden:focus,
+.np-extra-notch .panel-button.np-wrapped.np-wings-hidden:active,
+.np-extra-notch .panel-button.np-wrapped.np-wings-hidden:checked {
     background-color: transparent !important;
     border-color: transparent !important;
     box-shadow: none !important;
@@ -75,6 +82,12 @@
 
 .np-pill-label {
     font-feature-settings: "tnum";
+}
+
+.np-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
 }
 
 .np-pill-dots {
@@ -99,7 +112,8 @@
 
 /* A file is being dragged, and this takes it. */
 #panel .panel-button.np-drop-ready,
-#panel .panel-button.np-wrapped.np-drop-ready {
+#panel .panel-button.np-wrapped.np-drop-ready,
+.np-extra-notch .panel-button.np-wrapped.np-drop-ready {
     box-shadow: inset 0 0 0 2px -st-accent-color !important;
 }
 
@@ -130,30 +144,29 @@
 }
 
 .np-content {
-    /* As wide as the active tab needs, between these. */
-    min-width: 400px;
-    max-width: 560px;
+    width: 560px;
     spacing: 12px;
 }
 
 .np-tabbar {
-    spacing: 6px;
+    spacing: 3px;
+    padding: 4px;
+    border-radius: 18px;
+    background-color: rgba(128, 128, 128, 0.12);
 }
 
 .button.np-tab {
-    padding: 6px 4px;
+    border-radius: 14px;
+    padding: 8px 2px;
+    font-size: 0.88em;
 }
 
 .np-tab-box {
-    spacing: 6px;
+    spacing: 5px;
 }
 
 .np-tab-box StIcon {
-    icon-size: 16px;
-}
-
-.np-tab-content {
-    min-height: 130px;
+    icon-size: 15px;
 }
 
 .np-secondary {
@@ -169,6 +182,7 @@
 }
 
 .np-placeholder {
+    min-height: 120px;
     spacing: 9px;
     font-weight: bold;
 }
@@ -184,6 +198,11 @@
 .button.np-row {
     padding: 6px 9px;
     font-weight: normal;
+}
+
+/* Keep the standalone player close to the bottom, with room below the selector. */
+.np-tab-content > .np-media-view {
+    padding-top: 14px;
 }
 
 /* Media tab */
@@ -242,10 +261,69 @@
     spacing: 6px;
 }
 
+/* Home */
+.np-dashboard {
+    spacing: 9px;
+}
+
+.np-dashboard-header {
+    padding: 0 4px;
+    spacing: 6px;
+}
+
+.np-dashboard-title {
+    font-size: 1.24em;
+    font-weight: bold;
+}
+
+.np-forecast {
+    padding: 5px 12px;
+    border-radius: 15px;
+    max-width: 245px;
+    background-color: rgba(128, 128, 128, 0.14);
+}
+
+.np-forecast-icon {
+    icon-size: 27px;
+}
+
+.np-forecast .np-heading {
+    font-size: 0.9em;
+}
+
+.np-forecast .np-secondary {
+    font-size: 0.82em;
+}
+
+.np-timer, .np-agent-summary {
+    spacing: 4px;
+}
+
+.np-caption {
+    font-size: 0.93em;
+    font-weight: 600;
+}
+
+.np-chevron {
+    icon-size: 13px;
+    color: -st-accent-color;
+}
+
+.np-meters {
+    spacing: 18px;
+    padding: 3px 0;
+}
+
+.np-link:hover {
+    background-color: rgba(128, 128, 128, 0.24);
+}
+
+.np-link:focus {
+    box-shadow: inset 0 0 0 2px -st-accent-color;
+}
+
 /* Utilities tab */
 .np-utilities-view {
-    /* The most there is, so that it does not move with what the clipboard lists. */
-    min-width: 560px;
     spacing: 9px;
 }
 
@@ -256,7 +334,8 @@
 .np-card {
     padding: 12px;
     spacing: 9px;
-    border-radius: 12px;
+    border-radius: 16px;
+    border: 1px solid transparent;
     background-color: rgba(128, 128, 128, 0.14);
 }
 
@@ -265,8 +344,8 @@
 }
 
 .np-big {
-    font-size: 2em;
-    font-weight: 300;
+    font-size: 1.8em;
+    font-weight: 600;
     font-feature-settings: "tnum";
 }
 
@@ -325,7 +404,6 @@
 
 /* Shelf tab */
 .np-shelf-view {
-    min-width: 480px;
     spacing: 9px;
 }
 
@@ -346,22 +424,22 @@
     spacing: 6px;
 }
 
-.np-temp-breakdown {
+.np-tiles {
     spacing: 6px;
 }
 
-.np-temp-tile {
-    padding: 6px 4px;
-    spacing: 2px;
-    border-radius: 8px;
+.np-tile {
+    padding: 9px 6px;
+    spacing: 4px;
+    border-radius: 14px;
     background-color: rgba(128, 128, 128, 0.14);
 }
 
-.np-temp-tile-label {
+.np-tile-label {
     font-size: 0.78em;
 }
 
-.np-temp-tile-value {
+.np-tile-value {
     font-size: 0.92em;
     font-weight: bold;
 }
@@ -369,10 +447,6 @@
 .slider.np-level {
     height: 6px;
     -barlevel-height: 6px;
-}
-
-.np-fan-card {
-    margin-top: 3px;
 }
 
 .np-fan-manual {
@@ -394,7 +468,6 @@
 
 /* AI tab */
 .np-ai-view {
-    min-width: 480px;
     spacing: 9px;
 }
 
@@ -434,4 +507,57 @@
 .np-ai-nudge {
     spacing: 6px;
     padding: 3px 9px 6px;
+}
+
+/* Veme uses a teal accent independently of GNOME's selected accent.
+   Scope these colours to the popup while that Shell theme is active. */
+.np-veme .np-tabbar {
+    background-color: #161e1e;
+}
+
+.np-veme .button.np-tab {
+    background-color: transparent;
+    color: #c3d4d5;
+    box-shadow: none;
+}
+
+.np-veme .button.np-tab:hover,
+.np-veme .np-card .button.np-chip:hover,
+.np-veme .np-link:hover {
+    background-color: #354445;
+    color: #e7f2f2;
+}
+
+.np-veme .np-card, .np-veme .np-tile, .np-veme .np-forecast {
+    background-color: #263232;
+    border-color: rgba(210, 238, 240, 0.07);
+}
+
+.np-veme .np-card .button.np-chip {
+    background-color: #303e3f;
+}
+
+.np-veme .button.np-tab:checked,
+.np-veme .np-card .button.np-chip:checked,
+.np-veme .icon-button.default {
+    color: #0b3739;
+    background-color: #85ced1;
+    box-shadow: none;
+}
+
+.np-veme .icon-button.default:hover,
+.np-veme .button.np-tab:checked:hover {
+    color: #072d2f;
+    background-color: #a3dfe2;
+}
+
+.np-veme .np-caption, .np-veme .np-chevron,
+.np-veme .np-accent, .np-veme .np-ai-waiting {
+    color: #85ced1;
+}
+
+.np-veme .np-link:focus, .np-veme .button.np-tab:focus,
+.np-veme .icon-button:focus, .np-veme .button.np-chip:focus,
+.np-veme .np-seek-row:focus {
+    box-shadow: inset 0 0 0 2px #d3f0f1;
 }

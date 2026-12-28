@@ -25,15 +25,26 @@ export class WeatherService extends EventEmitter {
         super();
         this._settings = settings;
         this.current = null;
+        this.status = 'loading';
+        this._weather = this._weatherSettings();
         this._gweather = null;
         this._info = null;
         this._updatedId = 0;
         this._timerId = 0;
         this._cancellable = new Gio.Cancellable();
+        const reload = () => {
+            this._setCurrent(null, 'loading');
+            this.refresh().catch(logError);
+        };
+        this._weather?.connectObject('changed::locations', reload, this);
+        settings.connectObject('changed::weather-fallback-location', reload,
+            'changed::weather-refresh-minutes', () => this.refresh().catch(logError), this);
         this.refresh().catch(logError);
     }
 
     destroy() {
+        this._weather?.disconnectObject(this);
+        this._settings.disconnectObject(this);
         this._cancellable.cancel();
         this._clearTimer();
         this._dropInfo();
@@ -50,14 +61,14 @@ export class WeatherService extends EventEmitter {
             this._gweather ??= (await import('gi://GWeather?version=4.0')).default;
         } catch {
             console.warn('Notchbar: GWeather-4.0 typelib not found, weather unavailable');
-            this._setCurrent(null);
+            this._setCurrent(null, 'unavailable');
             return;
         }
         if (this._cancellable.is_cancelled())
             return;
         const location = this._location();
         if (!location) {
-            this._setCurrent(null);
+            this._setCurrent(null, 'unconfigured');
             return;
         }
         const info = this._gweather.Info.new(location);
@@ -85,7 +96,7 @@ export class WeatherService extends EventEmitter {
 
     _location() {
         const GWeather = this._gweather;
-        const weather = this._weatherSettings();
+        const weather = this._weather;
         if (weather) {
             const world = GWeather.Location.get_world();
             const locations = weather.get_value('locations');
@@ -119,6 +130,8 @@ export class WeatherService extends EventEmitter {
             return;
         if (!info.is_valid()) {
             // Offline or a failed request: the last reading stays until the next try.
+            if (!this.current)
+                this._setCurrent(null, 'offline');
             this._schedule(RETRY_SECONDS);
             return;
         }
@@ -135,7 +148,8 @@ export class WeatherService extends EventEmitter {
         });
     }
 
-    _setCurrent(current) {
+    _setCurrent(current, status = 'ready') {
+        this.status = status;
         this.current = current;
         this.emit('updated', current);
     }
