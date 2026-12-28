@@ -1,5 +1,5 @@
 import System from 'system';
-import {HILLS, hillHeight, tones} from '../extension/services/wave.js';
+import {HILLS, hillHeight, rippleOffset, tones} from '../extension/services/wave.js';
 
 // Tests for the pure maths of the seek bar in extension/services/wave.js.
 
@@ -54,6 +54,14 @@ test('there is always a hill to see', () => {
 test('nothing is drawn before the song has moved', () => {
     ok(hillHeight(HILLS[0], 0, 0, 1) === 0, 'not 0');
     ok(hillHeight(HILLS[0], 5, 10, 1) < 0.1, 'too high for a short line');
+});
+
+test('the wavy line stays within the handle and rolls towards it', () => {
+    for (const time of TIMES) {
+        for (let x = 0; x <= 300; x++)
+            ok(Math.abs(rippleOffset(x, time)) <= 3, `${x}, ${time}`);
+    }
+    ok(rippleOffset(6, 0) > 2.9 && Math.abs(rippleOffset(6 + 24 * 0.8 * 0.1, 0.1) - rippleOffset(6, 0)) < 0.01, 'not to the right');
 });
 
 const VEME = [0x85 / 255, 0xce / 255, 0xd1 / 255];

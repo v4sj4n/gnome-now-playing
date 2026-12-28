@@ -5,29 +5,30 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {clickable} from './ui/controls.js';
+import {weatherApp} from './ui/weather.js';
 
-/** The current weather beside the date. onActivate opens the calendar that the date opens. */
+/** The current weather beside the date. Opens GNOME Weather, or without it the calendar, through openCalendar. */
 export const WeatherIndicator = GObject.registerClass(
 class NotchbarWeather extends PanelMenu.Button {
-    _init(settings, weather, onActivate) {
-        // No menu of its own: the calendar of the date already has the forecast.
+    _init(settings, weather, openCalendar) {
+        // No menu of its own.
         super._init(0.5, 'Weather', true);
         clickable(this);
         this._settings = settings;
         this._weather = weather;
-        this._onActivate = onActivate;
+        this._openCalendar = openCalendar;
         const box = new St.BoxLayout({style_class: 'np-bar-weather'});
         this._icon = new St.Icon({style_class: 'system-status-icon', y_align: Clutter.ActorAlign.CENTER});
         this._label = new St.Label({y_align: Clutter.ActorAlign.CENTER});
         box.add_child(this._icon);
         box.add_child(this._label);
         this.add_child(box);
-        this.connect('button-press-event', () => this._openCalendar());
+        this.connect('button-press-event', () => this._activate());
         this.connect('touch-event', (_actor, event) => event.type() === Clutter.EventType.TOUCH_BEGIN
-            ? this._openCalendar() : Clutter.EVENT_PROPAGATE);
+            ? this._activate() : Clutter.EVENT_PROPAGATE);
         this.connect('key-press-event', (_actor, event) =>
             [Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_space].includes(event.get_key_symbol())
-                ? this._openCalendar() : Clutter.EVENT_PROPAGATE);
+                ? this._activate() : Clutter.EVENT_PROPAGATE);
         this._updatedId = weather.connect('updated', () => this.sync());
         settings.connectObject('changed::weather-in-bar', () => this.sync(), this);
         this.connect('destroy', () => {
@@ -37,8 +38,14 @@ class NotchbarWeather extends PanelMenu.Button {
         this.sync();
     }
 
-    _openCalendar() {
-        this._onActivate();
+    _activate() {
+        const app = weatherApp();
+        if (app) {
+            Main.overview.hide();
+            app.activate();
+        } else {
+            this._openCalendar();
+        }
         return Clutter.EVENT_STOP;
     }
 

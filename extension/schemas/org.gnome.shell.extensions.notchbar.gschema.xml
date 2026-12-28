@@ -105,6 +105,16 @@
       <summary>Player colors</summary>
       <description>Whether the seek bar and the music bars take the accent color of the theme or the color of the cover.</description>
     </key>
+    <key name="seek-bar-style" type="s">
+      <choices>
+        <choice value="hills"/>
+        <choice value="wave"/>
+        <choice value="line"/>
+      </choices>
+      <default>'hills'</default>
+      <summary>Seek bar style</summary>
+      <description>Whether hills roll along the seek bar while music plays, its line is a wave, or it is a plain line.</description>
+    </key>
     <key name="clipboard-paused" type="b">
       <default>false</default>
       <summary>Pause clipboard capture</summary>

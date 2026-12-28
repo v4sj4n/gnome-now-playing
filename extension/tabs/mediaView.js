@@ -93,6 +93,13 @@ export class MediaView {
         this.slider = new WavySlider();
         this.slider.add_style_class_name('np-seek');
         this.slider.setAccent(playerAccent(settings, artwork));
+        this.slider.setStyle(settings.get_string('seek-bar-style'));
+        settings.connectObject('changed::seek-bar-style', () => {
+            this.slider.setStyle(settings.get_string('seek-bar-style'));
+            // Only while the song and the view run: a closed panel must not animate.
+            if (this._timer)
+                this.sync();
+        }, this.slider);
         this.slider.accessible_name = 'Playback position';
         this._seekRow = new St.Bin({child: this.slider, style_class: 'np-seek-row'});
         this._player.add_child(this._seekRow);
@@ -195,6 +202,7 @@ export class MediaView {
         sensitive(this.next, player.canNext);
         this._seekRow.visible = this._timesRow.visible = length > 0;
         this.slider.reactive = this.slider.can_focus = canSeek;
+        this.slider.set_cursor_type(canSeek ? Clutter.CursorType.POINTER : Clutter.CursorType.DEFAULT);
         this.slider.accessible_role = canSeek ? Atk.Role.SLIDER : Atk.Role.LEVEL_BAR;
         if (canSeek)
             this.slider.remove_style_class_name('np-readonly');
