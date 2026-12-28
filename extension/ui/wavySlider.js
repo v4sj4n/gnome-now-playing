@@ -5,7 +5,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
-import {HILLS, hillHeight, tones} from '../services/wave.js';
+import {HILLS, hillHeight, rippleOffset, tones} from '../services/wave.js';
 
 // Of the seek bar, in pixels at scale 1. The hills have the space above the line, the glow the one around it.
 const HILL_HEIGHT = 26;
@@ -14,11 +14,15 @@ const HANDLE_GAP = 6;
 // The tone of each hill, from the back to the front: the deepest one is behind the others.
 const HILL_TONES = [2, 1, 0];
 
-/** A seek bar like Samsung's: while playing, hills in tones of one colour roll along the played part of the line. */
+/**
+ * A seek bar in one of three styles. While playing, 'hills' in tones of one colour roll along the played
+ * part of the line like Samsung's, or the line itself is a 'wave' like Android's. A 'line' stays straight.
+ */
 export const WavySlider = GObject.registerClass(
 class NotchbarWavySlider extends Slider {
     _init() {
         super._init(0);
+        this._style = 'hills';
         this._time = 0;
         this._amp = 0;
         this._playing = false;
@@ -34,7 +38,14 @@ class NotchbarWavySlider extends Slider {
         this.queue_repaint();
     }
 
+    /** 'hills', 'wave' or 'line'. */
+    setStyle(style) {
+        this._style = style;
+        this.queue_repaint();
+    }
+
     setPlaying(playing, animate) {
+        animate &&= this._style !== 'line';
         const active = !!(playing && animate);
         if (this._playing === active && (active || !animate))
             return;
@@ -100,7 +111,8 @@ class NotchbarWavySlider extends Slider {
         cr.setLineCap(Cairo.LineCap.ROUND);
         cr.setLineWidth(3);
 
-        const rest = span + (radius ? radius + HANDLE_GAP : 0);
+        const hills = this._style === 'hills';
+        const rest = span + (radius ? radius + (hills ? HANDLE_GAP : 0) : 0);
         if (rest < track) {
             cr.setSourceRGBA(...ink, 0.3);
             cr.moveTo(rest, 0);
@@ -108,7 +120,7 @@ class NotchbarWavySlider extends Slider {
             cr.stroke();
         }
 
-        if (span > 0.5) {
+        if (span > 0.5 && hills) {
             // The line comes out of nothing.
             const fade = Math.min(40, span / 3);
             const line = new Cairo.LinearGradient(0, 0, fade, 0);
@@ -129,19 +141,29 @@ class NotchbarWavySlider extends Slider {
             cr.moveTo(0, 0);
             cr.lineTo(span, 0);
             cr.stroke();
+        } else if (span > 0.5) {
+            const wave = this._style === 'wave' ? this._amp : 0;
+            cr.setSourceRGB(...main);
+            cr.moveTo(0, wave * rippleOffset(0, this._time));
+            for (let x = 1; wave && x < span; x++)
+                cr.lineTo(x, wave * rippleOffset(x, this._time));
+            cr.lineTo(span, wave * rippleOffset(span, this._time));
+            cr.stroke();
         }
 
         // A track that cannot be sought has no handle.
         if (radius > 0) {
-            // Smaller at the ends, where the actor would cut it off.
-            const glow = Math.min(GLOW_RADIUS, span + pad, track - span + pad);
-            const halo = new Cairo.RadialGradient(span, 0, radius * 0.8, span, 0, Math.max(glow, radius));
-            halo.addColorStopRGBA(0, ...main, 0.35);
-            halo.addColorStopRGBA(0.5, ...main, 0.12);
-            halo.addColorStopRGBA(1, ...main, 0);
-            cr.setSource(halo);
-            cr.arc(span, 0, Math.max(glow, radius), 0, 2 * Math.PI);
-            cr.fill();
+            if (hills) {
+                // Smaller at the ends, where the actor would cut it off.
+                const glow = Math.min(GLOW_RADIUS, span + pad, track - span + pad);
+                const halo = new Cairo.RadialGradient(span, 0, radius * 0.8, span, 0, Math.max(glow, radius));
+                halo.addColorStopRGBA(0, ...main, 0.35);
+                halo.addColorStopRGBA(0.5, ...main, 0.12);
+                halo.addColorStopRGBA(1, ...main, 0);
+                cr.setSource(halo);
+                cr.arc(span, 0, Math.max(glow, radius), 0, 2 * Math.PI);
+                cr.fill();
+            }
             cr.setSourceRGB(...main);
             cr.arc(span, 0, radius, 0, 2 * Math.PI);
             cr.fill();

@@ -1,7 +1,6 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
-import {PopupAnimation} from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -286,7 +285,7 @@ class ExtraNotch {
         this._hint.destroy();
         this._hint = null;
         // The menu manager would keep an open menu as its active one.
-        this.button.menu.close(PopupAnimation.NONE);
+        this.button.menu.close({animate: false});
         Main.panel.menuManager?.removeMenu(this.button.menu);
         this.button.destroy();
         this.button = null;

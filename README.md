@@ -45,6 +45,7 @@ activity instead. Dropping files always opens Shelf.
 
 - Seek, skip, shuffle and repeat without leaving what you're doing. Hills roll along the seek bar while the music plays,
   in the accent colour of the theme or in shades of the cover. Pick one under **Player colors** in [Settings](#settings).
+  Under **Seek bar** you can switch the hills for a wavy line or a plain one.
 - When a second app is playing, it shows up as a small button in the corner. Click it to switch.
 - Click the cover to jump to the app that plays it.
 - A title too long for the bar scrolls by, so you can read all of it.
@@ -54,7 +55,7 @@ activity instead. Dropping files always opens Shelf.
 <img src="docs/preview-utilities.png" width="622" alt="The Utilities tab with a timer, the weather and the clipboard history">
 
 - A Pomodoro timer with quick presets, 25, 5 and 15 minutes by default.
-- The current weather for your GNOME Weather location, also beside the date in the top bar.
+- The current weather for your GNOME Weather location, also beside the date in the top bar. Click it there to open GNOME Weather.
 - The last 20 texts and 10 images you copied, filtered by text, links or images. Click one to copy it again.
 
 ### Shelf
@@ -198,6 +199,7 @@ Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
 | `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
 | `player-colors` | Whether the seek bar and music bars use the accent color of the theme (`theme`) or shades of the cover (`cover`). |
+| `seek-bar-style` | What the seek bar looks like while music plays: rolling hills (`hills`), a wavy line (`wave`) or a plain line (`line`). |
 | `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |
 | `device-greeting` | Show an animation when a Bluetooth device connects that you have pictures of (on by default). |
 | `device-colors` | The colors of Bluetooth devices, by address. Filled in by devices that tell. |

@@ -10,6 +10,11 @@ const PLAYER_COLORS = [
     ['theme', 'Theme', 'The seek bar and music bars use the accent color of the theme'],
     ['cover', 'Album cover', 'The seek bar and music bars use shades of the cover’s color'],
 ];
+const SEEK_BAR_STYLES = [
+    ['hills', 'Hills', 'Soft hills roll along the line while the music plays'],
+    ['wave', 'Wave', 'The line itself is a wave while the music plays'],
+    ['line', 'Plain', 'A straight line that does not move'],
+];
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
 const PRIORITY_OPTIONS = [
     ['ai', 'AI first', 'Active AI agents take priority over playing music'],
@@ -91,6 +96,7 @@ export default class NotchbarPreferences extends ExtensionPreferences {
         };
         bar.add(choice('pill-priority', 'Bar priority', PRIORITY_OPTIONS));
         bar.add(choice('player-colors', 'Player colors', PLAYER_COLORS));
+        bar.add(choice('seek-bar-style', 'Seek bar', SEEK_BAR_STYLES));
 
         const makeSpinRow = (key, title, subtitle, lower, upper, pageIncrement = 10) => {
             const row = new Adw.SpinRow({

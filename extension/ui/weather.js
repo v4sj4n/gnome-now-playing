@@ -8,6 +8,9 @@ import {button, SECONDARY_OPACITY, sensitive} from './controls.js';
 const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 
+/** GNOME Weather, or null if it is not installed. */
+export const weatherApp = () => Shell.AppSystem.get_default().lookup_app('org.gnome.Weather.desktop');
+
 /** A compact current-conditions button, independent of the top bar weather switch. */
 export function dashboardWeather({weather, panel}) {
     const row = new St.BoxLayout({style_class: 'np-row-line'});
@@ -23,7 +26,7 @@ export function dashboardWeather({weather, panel}) {
     row.add_child(icon);
     row.add_child(temp);
     row.add_child(details);
-    const app = Shell.AppSystem.get_default().lookup_app('org.gnome.Weather.desktop');
+    const app = weatherApp();
     const actor = button('Weather', () => {
         if (app) {
             panel.closeMenu();

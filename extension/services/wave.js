@@ -34,6 +34,16 @@ export function hillHeight(hill, x, span, time) {
     return height * (main + side) / HIGHEST * ends * Math.min(1, span / FULL_SPAN);
 }
 
+// Of the wavy line, in pixels, and how many of its waves pass by in a second.
+const RIPPLE_HEIGHT = 3;
+const RIPPLE_LENGTH = 24;
+const RIPPLE_SPEED = 0.8;
+
+/** How far the wavy line is from the straight one at `x`, after `time` seconds: it rolls towards the handle. */
+export function rippleOffset(x, time) {
+    return RIPPLE_HEIGHT * Math.sin(2 * Math.PI * (x / RIPPLE_LENGTH - RIPPLE_SPEED * time));
+}
+
 function toHsl([r, g, b]) {
     const max = Math.max(r, g, b);
     const chroma = max - Math.min(r, g, b);
