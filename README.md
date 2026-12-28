@@ -234,7 +234,7 @@ Notchbar needs GNOME 51. The moving covers use `ffmpeg`, and the spectrum uses P
 `libgweather-4-devel` on Fedora); without it the extension still loads, but the weather stays unavailable.
 
 ```sh
-git clone --branch notchbar-wip https://github.com/v4sj4n/gnome-now-playing.git
+git clone https://github.com/v4sj4n/gnome-now-playing.git
 cd gnome-now-playing
 make install-user
 ```
