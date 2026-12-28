@@ -17,7 +17,8 @@ import {Notch} from './notch.js';
 import {Panel} from './panel.js';
 import {PopupHover} from './ui/popupHover.js';
 import {Pill} from './ui/pill.js';
-import {clock} from './ui/controls.js';
+import {playerAccent} from './ui/playerColors.js';
+import {clickable, clock} from './ui/controls.js';
 import {Players} from './players.js';
 import {ShelfDrop} from './shelfDrop.js';
 import {Spectrum} from './spectrum.js';
@@ -64,6 +65,7 @@ export default class Notchbar extends Extension {
         this._priority = 'idle';
         this.button = new PanelMenu.Button(0.5, 'Notchbar');
         this.button.add_style_class_name('np-bar-button');
+        clickable(this.button);
 
         this.title = new Title({style_class: 'np-track', y_align: Clutter.ActorAlign.CENTER});
         this.visualizer = new Visualizer(this.spectrum);
@@ -150,9 +152,11 @@ export default class Notchbar extends Extension {
         this.settings.connectObject(
             'changed::show-title', () => this._syncTitle(),
             'changed::pill-priority', () => this._updatePill(),
+            'changed::player-colors', () => this._updateCover(),
             'changed::joycon-greeting', () => this._syncJoycons(),
             'changed::device-greeting', () => this._syncBluetooth(),
             this);
+        St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => this._updateCover(), this);
         global.display.connectObject('in-fullscreen-changed', () => this._syncMotion(), this);
         Main.layoutManager.connectObject('monitors-changed', () => this._syncMotion(), this);
         St.Settings.get().connectObject(
@@ -173,6 +177,7 @@ export default class Notchbar extends Extension {
             providerIcon,
             idleIcon,
             getPillState: () => this._pillState(),
+            onFilesDropped: (uris, notch) => this._onFilesDropped(uris, notch).catch(logError),
             onMotionChange: () => this._syncMotion(),
             onMenuStateChanged: (monitorIndex, open) => this.greeting?.onMenuStateChanged(monitorIndex, open),
         });
@@ -246,12 +251,13 @@ export default class Notchbar extends Extension {
     }
 
     // Shows what has just been dropped, on whichever tab the panel would have opened.
-    async _onFilesDropped(uris) {
+    async _onFilesDropped(uris, target = this) {
         await this.shelf.add(uris);
-        if (!this.button)
+        // Its display may be gone by now.
+        if (!target.button)
             return;
-        this.button.menu.open(PopupAnimation.FULL);
-        this.panel.setTab('shelf');
+        target.button.menu.open(PopupAnimation.FULL);
+        target.panel.setTab('shelf');
     }
 
     _computePillState() {
@@ -342,7 +348,7 @@ export default class Notchbar extends Extension {
 
     _updateCover() {
         this.pill.cover.sync(this.artwork);
-        this.visualizer.accent = this.artwork.accent;
+        this.visualizer.accent = playerAccent(this.settings, this.artwork);
         this.panel.updateCover(this.artwork);
         this.extraNotches?.updateCover(this.artwork);
     }
@@ -393,6 +399,7 @@ export default class Notchbar extends Extension {
 
         // First, so that nothing below calls back into a half-destroyed extension.
         global.display.disconnectObject(this);
+        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         St.Settings.get().disconnectObject(this);
         this.settings.disconnectObject(this);

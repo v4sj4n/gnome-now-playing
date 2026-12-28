@@ -6,6 +6,10 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {displayPreferences} from './ui/displayPreferences.js';
 
+const PLAYER_COLORS = [
+    ['theme', 'Theme', 'The seek bar and music bars use the accent color of the theme'],
+    ['cover', 'Album cover', 'The seek bar and music bars use shades of the cover’s color'],
+];
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
 const PRIORITY_OPTIONS = [
     ['ai', 'AI first', 'Active AI agents take priority over playing music'],
@@ -68,28 +72,25 @@ export default class NotchbarPreferences extends ExtensionPreferences {
             ['device-greeting', 'Bluetooth device animation', 'Show headphones, speakers and keyboards under the bar when they connect. Needs pictures of them, see the README'],
         ]);
 
-        const priorityKeys = PRIORITY_OPTIONS.map(([key]) => key);
-        const priorityRow = new Adw.ComboRow({
-            title: 'Bar priority',
-            model: Gtk.StringList.new(PRIORITY_OPTIONS.map(([, label]) => label)),
-        });
-        const syncPriorityRow = () => {
-            const idx = Math.max(0, priorityKeys.indexOf(settings.get_string('pill-priority')));
-            if (priorityRow.selected !== idx)
-                priorityRow.selected = idx;
-            priorityRow.subtitle = PRIORITY_OPTIONS[idx][2];
+        const choice = (key, title, options) => {
+            const keys = options.map(([value]) => value);
+            const row = new Adw.ComboRow({title, model: Gtk.StringList.new(options.map(([, label]) => label))});
+            const sync = () => {
+                const index = Math.max(0, keys.indexOf(settings.get_string(key)));
+                row.selected = index;
+                row.subtitle = options[index][2];
+            };
+            sync();
+            row.connect('notify::selected', () => {
+                const value = keys[row.selected];
+                if (value && settings.get_string(key) !== value)
+                    settings.set_string(key, value);
+            });
+            settings.connect(`changed::${key}`, sync);
+            return row;
         };
-        priorityRow.connect('notify::selected', () => {
-            const option = PRIORITY_OPTIONS[priorityRow.selected];
-            if (!option)
-                return;
-            if (settings.get_string('pill-priority') !== option[0])
-                settings.set_string('pill-priority', option[0]);
-            priorityRow.subtitle = option[2];
-        });
-        settings.connect('changed::pill-priority', syncPriorityRow);
-        syncPriorityRow();
-        bar.add(priorityRow);
+        bar.add(choice('pill-priority', 'Bar priority', PRIORITY_OPTIONS));
+        bar.add(choice('player-colors', 'Player colors', PLAYER_COLORS));
 
         const makeSpinRow = (key, title, subtitle, lower, upper, pageIncrement = 10) => {
             const row = new Adw.SpinRow({

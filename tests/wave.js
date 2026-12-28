@@ -1,5 +1,5 @@
 import System from 'system';
-import {HILLS, hillHeight, palette} from '../extension/services/wave.js';
+import {HILLS, hillHeight, tones} from '../extension/services/wave.js';
 
 // Tests for the pure maths of the seek bar in extension/services/wave.js.
 
@@ -56,22 +56,43 @@ test('nothing is drawn before the song has moved', () => {
     ok(hillHeight(HILLS[0], 5, 10, 1) < 0.1, 'too high for a short line');
 });
 
-test('colours follow the cover', () => {
-    const [main] = palette([0.9, 0.1, 0.1], [0, 0, 1]);
-    ok(main[0] > 0.8 && main[1] < 0.4 && main[2] < 0.4, `${main}`);
-    for (const colour of palette([0.9, 0.1, 0.1], [0, 0, 1]))
-        ok(colour.every(channel => channel >= 0 && channel <= 1), `${colour}`);
+const VEME = [0x85 / 255, 0xce / 255, 0xd1 / 255];
+const near = (a, b) => a.every((channel, i) => Math.abs(channel - b[i]) < 0.01);
+const linear = channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+const luminance = rgb => rgb.reduce((sum, channel, i) => sum + [0.2126, 0.7152, 0.0722][i] * linear(channel), 0);
+const contrast = (a, b) => {
+    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (high + 0.05) / (low + 0.05);
+};
+
+test('the accent of Veme stays as it is on a dark surface', () => {
+    const [main] = tones(VEME, VEME, false);
+    ok(near(main, VEME), `${main}`);
 });
 
-test('blue leans to violet, never to green', () => {
-    const [, second, third] = palette([0.2, 0.6, 0.9], [0, 0, 1]);
-    for (const [r, g, b] of [second, third])
-        ok(b > g && r > g, `${[r, g, b]}`);
+test('every tone keeps the hue of its colour', () => {
+    for (const light of [false, true]) {
+        for (const [r, g, b] of tones([0.9, 0.1, 0.1], VEME, light))
+            ok(r > g && Math.abs(g - b) < 0.01, `${[r, g, b]}`);
+    }
+});
+
+test('the main tone stands out from the surface', () => {
+    for (const colour of [[0.9, 0.1, 0.1], [0.05, 0.05, 0.4], [0.9, 0.9, 0.2], VEME]) {
+        ok(contrast(tones(colour, VEME, false)[0], [0.15, 0.2, 0.2]) > 3, `${colour} on dark`);
+        ok(contrast(tones(colour, VEME, true)[0], [1, 1, 1]) > 3, `${colour} on light`);
+    }
 });
 
 test('a grey cover takes the fallback', () => {
-    const [main] = palette([1, 1, 1], [0.2, 0.5, 0.9]);
-    ok(main[2] > main[0], `${main}`);
+    ok(near(tones([1, 1, 1], VEME, false)[0], VEME), 'not the accent');
+});
+
+test('a grey without a coloured fallback stays grey', () => {
+    for (const light of [false, true]) {
+        for (const [r, g, b] of tones([1, 1, 1], [1, 1, 1], light))
+            ok(r === g && g === b, `${[r, g, b]}`);
+    }
 });
 
 if (failures)

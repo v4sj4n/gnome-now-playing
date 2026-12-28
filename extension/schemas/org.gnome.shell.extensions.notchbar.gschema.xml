@@ -96,6 +96,15 @@
       <summary>Maximum stored image entries</summary>
       <description>How many of the most recent copied images the clipboard history keeps.</description>
     </key>
+    <key name="player-colors" type="s">
+      <choices>
+        <choice value="theme"/>
+        <choice value="cover"/>
+      </choices>
+      <default>'theme'</default>
+      <summary>Player colors</summary>
+      <description>Whether the seek bar and the music bars take the accent color of the theme or the color of the cover.</description>
+    </key>
     <key name="clipboard-paused" type="b">
       <default>false</default>
       <summary>Pause clipboard capture</summary>

@@ -6,6 +6,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {clickable} from './ui/controls.js';
 import {CaseMotion} from './services/caseMotion.js';
 import {CARD, GreetingMotion, PAIR_WINDOW_US, canPairDevices, combineDevices} from './services/greetingMotion.js';
 
@@ -278,6 +279,7 @@ export class DeviceGreeting {
             height: CARD.height * scale,
             reactive: true,
         });
+        clickable(this._card);
         this._card.connect('button-press-event', () => {
             this._motion.dismiss();
             return Clutter.EVENT_STOP;

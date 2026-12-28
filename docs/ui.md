@@ -9,7 +9,8 @@
 | Collapsed button and hover behavior | `extension/ui/pill.js` and `popupHover.js` |
 | Popup placement | `extension/notch.js` for the primary display, `extension/extraNotches.js` for Veme bars |
 | Monitor choices | `extension/ui/displayPreferences.js` and `extension/services/displayMode.js` |
-| Shell styling | `extension/stylesheet.css` with Veme colours scoped to `.np-veme` |
+| Shell styling | `extension/stylesheet.css` with Veme colours scoped to `.np-veme`, and `.np-veme-light` for its light style |
+| Colours of the seek bar and music bars | `extension/ui/playerColors.js` and `tones()` in `extension/services/wave.js` |
 
 ## Adding a tab
 

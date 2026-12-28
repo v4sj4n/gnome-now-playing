@@ -20,7 +20,7 @@
 </p>
 
 Click or hover over Notchbar to open **Home**. With Veme active, the dashboard uses its teal accents,
-rounded controls and dark surfaces. Other Shell themes keep their own colours.
+rounded controls and surfaces, and follows its light and dark styles. Other Shell themes keep their own colours.
 
 ## Preview
 
@@ -43,8 +43,8 @@ activity instead. Dropping files always opens Shelf.
 
 <img src="docs/preview-media.png" width="622" alt="The Media tab with a cover, a seek bar and playback buttons">
 
-- Seek, skip, shuffle and repeat without leaving what you're doing. Hills in the colours of the cover roll along the
-  seek bar while the music plays.
+- Seek, skip, shuffle and repeat without leaving what you're doing. Hills roll along the seek bar while the music plays,
+  in the accent colour of the theme or in shades of the cover. Pick one under **Player colors** in [Settings](#settings).
 - When a second app is playing, it shows up as a small button in the corner. Click it to switch.
 - Click the cover to jump to the app that plays it.
 - A title too long for the bar scrolls by, so you can read all of it.
@@ -197,6 +197,7 @@ Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 | `open-dashboard` | Open Home by default. Turn off to follow the top bar activity. |
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
 | `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
+| `player-colors` | Whether the seek bar and music bars use the accent color of the theme (`theme`) or shades of the cover (`cover`). |
 | `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |
 | `device-greeting` | Show an animation when a Bluetooth device connects that you have pictures of (on by default). |
 | `device-colors` | The colors of Bluetooth devices, by address. Filled in by devices that tell. |

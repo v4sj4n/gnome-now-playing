@@ -5,15 +5,16 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
-import {HILLS, hillHeight, palette} from '../services/wave.js';
+import {HILLS, hillHeight, tones} from '../services/wave.js';
 
 // Of the seek bar, in pixels at scale 1. The hills have the space above the line, the glow the one around it.
 const HILL_HEIGHT = 26;
 const GLOW_RADIUS = 16;
 const HANDLE_GAP = 6;
-const HILL_ALPHAS = [0.95, 0.85, 0.75];
+// The tone of each hill, from the back to the front: the deepest one is behind the others.
+const HILL_TONES = [2, 1, 0];
 
-/** A seek bar like Samsung's: while playing, coloured hills roll along the played part of the line. */
+/** A seek bar like Samsung's: while playing, hills in tones of one colour roll along the played part of the line. */
 export const WavySlider = GObject.registerClass(
 class NotchbarWavySlider extends Slider {
     _init() {
@@ -26,7 +27,7 @@ class NotchbarWavySlider extends Slider {
         this.connect('destroy', () => this._stopWave());
     }
 
-    /** The colour of the cover, as '#rrggbb'. */
+    /** The colour of the player, as '#rrggbb'. */
     setAccent(accent) {
         const rgb = [1, 3, 5].map(i => parseInt(accent.slice(i, i + 2), 16) / 255);
         this._accent = rgb.every(Number.isFinite) ? rgb : null;
@@ -78,7 +79,9 @@ class NotchbarWavySlider extends Slider {
         const rgb = ({red, green, blue}) => [red / 255, green / 255, blue / 255];
         const ink = rgb(this.get_theme_node().get_foreground_color());
         const active = rgb(this._barLevelActiveColor);
-        const colours = palette(this._accent ?? active, active);
+        const light = 0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2] < 0.5;
+        const colours = tones(this._accent ?? active, active, light);
+        const [main] = colours;
 
         const radius = this._handleRadius / scale;
         // Where the pointer moves the handle to, which the shell's slider decides.
@@ -109,10 +112,8 @@ class NotchbarWavySlider extends Slider {
             // The line comes out of nothing.
             const fade = Math.min(40, span / 3);
             const line = new Cairo.LinearGradient(0, 0, fade, 0);
-            line.addColorStopRGBA(0, ...ink, 0);
-            line.addColorStopRGBA(1, ...ink, 1);
-            // Where hills cross, their colours add up to a lighter one.
-            cr.setOperator(Cairo.Operator.SCREEN);
+            line.addColorStopRGBA(0, ...main, 0);
+            line.addColorStopRGBA(1, ...main, 1);
             HILLS.forEach((hill, i) => {
                 if (this._amp === 0)
                     return;
@@ -121,13 +122,9 @@ class NotchbarWavySlider extends Slider {
                     cr.lineTo(x, -HILL_HEIGHT * this._amp * hillHeight(hill, x, span, this._time));
                 cr.lineTo(span, 0);
                 cr.closePath();
-                if (colours[i])
-                    cr.setSourceRGBA(...colours[i], HILL_ALPHAS[i]);
-                else
-                    cr.setSourceRGBA(...ink, 0.85);
+                cr.setSourceRGBA(...colours[HILL_TONES[i]], 0.85);
                 cr.fill();
             });
-            cr.setOperator(Cairo.Operator.OVER);
             cr.setSource(line);
             cr.moveTo(0, 0);
             cr.lineTo(span, 0);
@@ -138,20 +135,16 @@ class NotchbarWavySlider extends Slider {
         if (radius > 0) {
             // Smaller at the ends, where the actor would cut it off.
             const glow = Math.min(GLOW_RADIUS, span + pad, track - span + pad);
-            const light = new Cairo.RadialGradient(span, 0, radius * 0.8, span, 0, Math.max(glow, radius));
-            light.addColorStopRGBA(0, ...colours[0], 0.7);
-            light.addColorStopRGBA(0.5, ...colours[0], 0.22);
-            light.addColorStopRGBA(1, ...colours[0], 0);
-            cr.setSource(light);
+            const halo = new Cairo.RadialGradient(span, 0, radius * 0.8, span, 0, Math.max(glow, radius));
+            halo.addColorStopRGBA(0, ...main, 0.35);
+            halo.addColorStopRGBA(0.5, ...main, 0.12);
+            halo.addColorStopRGBA(1, ...main, 0);
+            cr.setSource(halo);
             cr.arc(span, 0, Math.max(glow, radius), 0, 2 * Math.PI);
             cr.fill();
-            cr.setSourceRGB(...colours[0]);
-            cr.arc(span, 0, radius - 1, 0, 2 * Math.PI);
+            cr.setSourceRGB(...main);
+            cr.arc(span, 0, radius, 0, 2 * Math.PI);
             cr.fill();
-            cr.setLineWidth(2);
-            cr.setSourceRGB(...ink);
-            cr.arc(span, 0, radius - 1, 0, 2 * Math.PI);
-            cr.stroke();
         }
 
         cr.$dispose();

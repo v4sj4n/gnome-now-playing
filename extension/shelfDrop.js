@@ -20,8 +20,13 @@ const FADE_MS = 150;
  * drag ends there with the button of the pointer up; Escape ends it with the button down.
  */
 export class ShelfDrop {
-    constructor(button, onDropped) {
+    constructor(button, onDropped, {
+        getPanelBox = () => Main.layoutManager.panelBox,
+        getMonitor = () => Main.layoutManager.primaryMonitor,
+    } = {}) {
         this._button = button;
+        this._getPanelBox = getPanelBox;
+        this._getMonitor = getMonitor;
         this._onDropped = onDropped;
         this._cancellable = new Gio.Cancellable();
         this._selection = global.display.get_selection();
@@ -65,16 +70,16 @@ export class ShelfDrop {
     }
 
     _onMove(x, y) {
-        if (!this._hasFiles || !this._button.mapped)
+        const panelBox = this._getPanelBox();
+        const monitor = this._getMonitor();
+        if (!this._hasFiles || !this._button.mapped || !panelBox || !monitor)
             return;
         // From the top edge of the screen, so that it cannot be overshot.
         const within = (actor, height) => {
             const [left] = actor.get_transformed_position();
             const [width] = actor.get_transformed_size();
-            const {y: top} = Main.layoutManager.primaryMonitor;
-            return x >= left && x < left + width && y >= top && y < height;
+            return x >= left && x < left + width && y >= monitor.y && y < height;
         };
-        const {panelBox} = Main.layoutManager;
         const over = within(this._button, panelBox.y + panelBox.height) ||
             this._over && within(this.actor, this.actor.y + this.actor.height);
         if (over !== !!this._over)
@@ -109,7 +114,8 @@ export class ShelfDrop {
     }
 
     _place() {
-        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
+        const panelBox = this._getPanelBox();
+        const monitor = this._getMonitor();
         const [left] = this._button.get_transformed_position();
         const [buttonWidth] = this._button.get_transformed_size();
         const [, width] = this.actor.get_preferred_width(-1);

@@ -4,12 +4,15 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {clickable} from './ui/controls.js';
+
 /** The current weather beside the date. onActivate opens the calendar that the date opens. */
 export const WeatherIndicator = GObject.registerClass(
 class NotchbarWeather extends PanelMenu.Button {
     _init(settings, weather, onActivate) {
         // No menu of its own: the calendar of the date already has the forecast.
         super._init(0.5, 'Weather', true);
+        clickable(this);
         this._settings = settings;
         this._weather = weather;
         this._onActivate = onActivate;
