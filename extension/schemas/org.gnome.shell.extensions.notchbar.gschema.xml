@@ -4,17 +4,7 @@
     <key name="monitor-views" type="a{ss}">
       <default>{}</default>
       <summary>Top bar view per display connector</summary>
-      <description>Choose notch or indicator per connector. Unlisted displays use the automatic settings.</description>
-    </key>
-    <key name="wrap-notch" type="b">
-      <default>true</default>
-      <summary>Wrap around the notch</summary>
-      <description>When off, the button has the same place and look on every screen.</description>
-    </key>
-    <key name="extra-display-notch" type="b">
-      <default>true</default>
-      <summary>Show notch on extra displays</summary>
-      <description>When Veme displays the top bar on extra monitors, show a real or emulated notch on each extra display.</description>
+      <description>Choose notch or indicator per connector. Unlisted displays use notch when they have a camera cutout, and indicator otherwise.</description>
     </key>
     <key name="show-title" type="b">
       <default>true</default>

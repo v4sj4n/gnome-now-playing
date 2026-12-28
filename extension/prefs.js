@@ -54,10 +54,6 @@ export default class NotchbarPreferences extends ExtensionPreferences {
             }
             return group;
         };
-        const defaults = switches('Automatic placement', [
-            ['wrap-notch', 'Wrap around the notch', 'In Automatic mode, use the built-in camera cutout when available'],
-            ['extra-display-notch', 'Notch on extra displays', 'In Automatic mode, extend the notch to Veme’s extra top bars when wrapping is on'],
-        ]);
         const bar = switches('Top bar', [
             ['show-title', 'Show the song title', 'Show the title beside the cover or below the notch on hover'],
             ['open-dashboard', 'Open on the dashboard', 'Turn off to open the tab for the current top bar activity'],
@@ -242,7 +238,7 @@ export default class NotchbarPreferences extends ExtensionPreferences {
             'Keep finished sessions', 'Seconds before a completed session disappears', 60, 3600, 60));
 
         for (const [title, icon, groups] of [
-            ['Panel', 'preferences-desktop-display-symbolic', [displayPreferences(window, settings), defaults, bar]],
+            ['Panel', 'preferences-desktop-display-symbolic', [displayPreferences(window, settings), bar]],
             ['Utilities', 'applications-utilities-symbolic', [utilities, animations]],
             ['AI', 'starred-symbolic', [ai]],
         ]) {

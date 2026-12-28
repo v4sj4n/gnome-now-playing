@@ -259,8 +259,3 @@ export function computeEmulatedCutout(monitorWidth, panelHeight, {
         emulated: true,
     };
 }
-
-/** Whether extra-display notches should be active given Notchbar and Veme state. */
-export function shouldShowExtraDisplayNotch({enabled, wrapNotch = true, vemeActive, vemeExtraTopBar}) {
-    return Boolean(enabled && wrapNotch && vemeActive && vemeExtraTopBar);
-}
