@@ -11,6 +11,7 @@ import {MediaView} from './tabs/mediaView.js';
 import {MonitorView} from './tabs/monitorView.js';
 import {ShelfView} from './tabs/shelfView.js';
 import {UtilitiesView} from './tabs/utilitiesView.js';
+import {vemeStyle} from './ui/playerColors.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
@@ -54,6 +55,10 @@ export class Panel extends EventEmitter {
         menu.box.add_style_class_name('bms-popup-blur-skip');
         this._themeProbe = new St.Widget({style_class: 'popup-menu-content', visible: false});
         global.stage.add_child(this._themeProbe);
+        St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => {
+            if (menu.isOpen)
+                this._syncBackground();
+        }, this._themeProbe);
 
         const box = new St.BoxLayout({orientation: VERTICAL, style_class: 'np-content'});
         this._contentActor = box;
@@ -204,11 +209,13 @@ export class Panel extends EventEmitter {
     // Outside of uiGroup, where Blur My Shell sets its class, the probe has what the theme gives.
     _syncBackground() {
         const node = this._themeProbe.get_theme_node();
-        const veme = Main.getThemeStylesheet()?.get_path()?.includes('/Veme/gnome-shell/');
-        if (veme)
-            this._menu.box.add_style_class_name('np-veme');
-        else
-            this._menu.box.remove_style_class_name('np-veme');
+        const veme = vemeStyle();
+        for (const [name, on] of [['np-veme', veme], ['np-veme-light', veme === 'light']]) {
+            if (on)
+                this._menu.box.add_style_class_name(name);
+            else
+                this._menu.box.remove_style_class_name(name);
+        }
         const css = ({red, green, blue, alpha}) => `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
         if (this._surfaceHidden) {
             this._menu.box.style = `color: ${css(node.get_foreground_color())} !important; ` +

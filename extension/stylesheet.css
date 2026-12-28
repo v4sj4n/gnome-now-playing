@@ -561,3 +561,55 @@
 .np-veme .np-seek-row:focus {
     box-shadow: inset 0 0 0 2px #d3f0f1;
 }
+
+/* Veme's light style. The notch itself stays black. */
+.np-veme-light .np-tabbar {
+    background-color: #dfeaea;
+}
+
+.np-veme-light .button.np-tab {
+    background-color: transparent;
+    color: #3a5354;
+    box-shadow: none;
+}
+
+.np-veme-light .button.np-tab:hover,
+.np-veme-light .np-card .button.np-chip:hover,
+.np-veme-light .np-link:hover {
+    background-color: #e1ecec;
+    color: #10292a;
+}
+
+.np-veme-light .np-card, .np-veme-light .np-tile, .np-veme-light .np-forecast {
+    background-color: #ffffff;
+    border-color: rgba(13, 66, 69, 0.08);
+}
+
+.np-veme-light .np-card .button.np-chip {
+    background-color: #dfeaea;
+}
+
+.np-veme-light .button.np-tab:checked,
+.np-veme-light .np-card .button.np-chip:checked,
+.np-veme-light .icon-button.default {
+    color: #ffffff;
+    background-color: #1c7378;
+    box-shadow: none;
+}
+
+.np-veme-light .icon-button.default:hover,
+.np-veme-light .button.np-tab:checked:hover {
+    color: #ffffff;
+    background-color: #165f63;
+}
+
+.np-veme-light .np-caption, .np-veme-light .np-chevron,
+.np-veme-light .np-accent, .np-veme-light .np-ai-waiting {
+    color: #1c7378;
+}
+
+.np-veme-light .np-link:focus, .np-veme-light .button.np-tab:focus,
+.np-veme-light .icon-button:focus, .np-veme-light .button.np-chip:focus,
+.np-veme-light .np-seek-row:focus {
+    box-shadow: inset 0 0 0 2px #1c7378;
+}

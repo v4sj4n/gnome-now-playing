@@ -44,12 +44,14 @@ class ExtraNotch {
         const {row, gap, lead, tail} = this._pill;
         this.button.add_child(row);
         if (compact) {
+            // First in the pill of the app indicators. Older Veme versions empty that pill
+            // when an app comes or goes, so there it gets a pill of its own beside it.
+            const shared = this._vemePanel._appButtons ? this._vemePanel._appsPill : null;
             this._chrome = new St.BoxLayout({
-                style_class: 'veme-panel-pill veme-right-pill veme-apps-pill',
+                style_class: shared ? '' : 'veme-panel-pill veme-right-pill veme-apps-pill',
                 y_expand: true,
             });
-            // Far left of the app indicators.
-            this._vemePanel._rightBox.insert_child_at_index(this._chrome, 0);
+            (shared ?? this._vemePanel._rightBox).insert_child_at_index(this._chrome, 0);
         } else {
             this._chrome = new St.Widget({
                 style_class: 'np-extra-notch',
@@ -138,18 +140,12 @@ class ExtraNotch {
 
     _restoreClock() {
         const clock = this._vemePanel?._clockButton;
-        const leftBox = this._vemePanel?._leftBox;
-        if (!clock || !leftBox || clock.get_parent() !== leftBox)
+        const target = this._origClockParent;
+        // Current Veme versions keep the clock on the left themselves, so it never moved.
+        if (!clock || !target?.get_stage())
             return;
-        leftBox.remove_child(clock);
-        const target = this._origClockParent?.get_stage()
-            ? this._origClockParent : this._vemePanel._centerBox;
-        if (target) {
-            const children = target.get_children();
-            const idx = this._origClockIndex >= 0
-                ? Math.min(this._origClockIndex, children.length) : 0;
-            target.insert_child_at_index(clock, idx);
-        }
+        clock.get_parent()?.remove_child(clock);
+        target.insert_child_at_index(clock, Math.min(this._origClockIndex, target.get_n_children()));
         this._origClockParent = null;
         this._origClockIndex = -1;
     }

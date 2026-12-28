@@ -2,6 +2,7 @@ import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
+import {tones} from './services/wave.js';
 import {BANDS} from './spectrum.js';
 
 export class Visualizer {
@@ -68,10 +69,10 @@ export class Visualizer {
         const node = actor.get_theme_node();
         const fg = node.get_foreground_color();
         const accent = node.get_color('-np-accent');
-        // The cover accent is tuned for a black bar. Follow the bar's text on a light one.
+        // Dark text means a light bar, where the accent needs its dark tone.
         if (0.2126 * fg.red + 0.7152 * fg.green + 0.0722 * fg.blue < 128) {
-            const mix = channel => (accent[channel] * 0.27 + fg[channel] * 0.73) / 255;
-            cr.setSourceRGB(mix('red'), mix('green'), mix('blue'));
+            const rgb = [accent.red, accent.green, accent.blue].map(channel => channel / 255);
+            cr.setSourceRGB(...tones(rgb, rgb, true)[0]);
         } else {
             cr.setSourceColor(accent);
         }

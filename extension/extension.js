@@ -17,6 +17,7 @@ import {Notch} from './notch.js';
 import {Panel} from './panel.js';
 import {PopupHover} from './ui/popupHover.js';
 import {Pill} from './ui/pill.js';
+import {playerAccent} from './ui/playerColors.js';
 import {clock} from './ui/controls.js';
 import {Players} from './players.js';
 import {ShelfDrop} from './shelfDrop.js';
@@ -150,9 +151,11 @@ export default class Notchbar extends Extension {
         this.settings.connectObject(
             'changed::show-title', () => this._syncTitle(),
             'changed::pill-priority', () => this._updatePill(),
+            'changed::player-colors', () => this._updateCover(),
             'changed::joycon-greeting', () => this._syncJoycons(),
             'changed::device-greeting', () => this._syncBluetooth(),
             this);
+        St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => this._updateCover(), this);
         global.display.connectObject('in-fullscreen-changed', () => this._syncMotion(), this);
         Main.layoutManager.connectObject('monitors-changed', () => this._syncMotion(), this);
         St.Settings.get().connectObject(
@@ -342,7 +345,7 @@ export default class Notchbar extends Extension {
 
     _updateCover() {
         this.pill.cover.sync(this.artwork);
-        this.visualizer.accent = this.artwork.accent;
+        this.visualizer.accent = playerAccent(this.settings, this.artwork);
         this.panel.updateCover(this.artwork);
         this.extraNotches?.updateCover(this.artwork);
     }
@@ -393,6 +396,7 @@ export default class Notchbar extends Extension {
 
         // First, so that nothing below calls back into a half-destroyed extension.
         global.display.disconnectObject(this);
+        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         St.Settings.get().disconnectObject(this);
         this.settings.disconnectObject(this);

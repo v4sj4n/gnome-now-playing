@@ -1,4 +1,4 @@
-// Pure maths of the seek bar: Samsung's player raises soft coloured hills from a straight line,
+// Pure maths of the seek bar: Samsung's player raises soft hills from a straight line,
 // where Android's own bends the line itself. Lengths are in pixels at scale 1, colours 0..1.
 
 const smooth = x => {
@@ -6,14 +6,12 @@ const smooth = x => {
     return t * t * (3 - 2 * t);
 };
 
-// From the back to the front; the last one is drawn in the colour of the line. Every hill has a
-// height, a place and a width as shares of the played part, and speeds of its own, so that the
-// picture does not repeat.
+// From the back to the front. Every hill has a height, a place and a width as shares of the played
+// part, and speeds of its own, so that the picture does not repeat.
 export const HILLS = [
     {height: 1, center: 0.56, sway: 0.2, width: 0.15, speed: 0.47, breath: 0.83, phase: 0},
     {height: 0.72, center: 0.4, sway: 0.24, width: 0.17, speed: 0.61, breath: 0.67, phase: 2.1},
     {height: 0.55, center: 0.62, sway: 0.27, width: 0.13, speed: 0.38, breath: 1.03, phase: 4.2},
-    {height: 0.3, center: 0.48, sway: 0.2, width: 0.2, speed: 0.53, breath: 0.74, phase: 5.3},
 ];
 // Shorter than this, the played part has no room for a full hill.
 const FULL_SPAN = 110;
@@ -54,23 +52,19 @@ function fromHsl(h, s, l) {
     return [channel(0), channel(8), channel(4)];
 }
 
-// Samsung's hills lean from the colour of the cover to violet, and a violet one to its neighbours.
-const VIOLET = 290;
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
-function companions(hue) {
-    const away = (VIOLET - hue + 540) % 360 - 180;
-    if (Math.abs(away) < 45)
-        return [hue - 60, hue + 60];
-    const towards = degrees => hue + Math.sign(away) * Math.min(degrees, Math.abs(away));
-    return [towards(60), towards(110)];
-}
-
-/** The colours of the hills but the last, from the one colour of a cover; `fallback` if that is a grey. */
-export function palette(rgb, fallback) {
+/**
+ * Three tones of one hue for the player, as Material's palettes have them: the main one, readable
+ * on a dark or on a light surface, then a deeper and a deepest one that recede into it.
+ * A grey `rgb` takes the hue of `fallback`.
+ */
+export function tones(rgb, fallback, light) {
     let [h, s, l] = toHsl(rgb);
     if (s < 0.15)
         [h, s, l] = toHsl(fallback);
-    s = Math.max(s, 0.85);
-    l = Math.min(0.62, Math.max(0.5, l));
-    return [fromHsl(h, s, l), ...companions(h).map(hue => fromHsl((hue + 360) % 360, s, 0.6))];
+    s = clamp(s, 0.35, 0.7);
+    return light
+        ? [fromHsl(h, s, clamp(l, 0.26, 0.32)), fromHsl(h, s * 0.8, 0.5), fromHsl(h, s * 0.8, 0.66)]
+        : [fromHsl(h, s, clamp(l, 0.66, 0.76)), fromHsl(h, s * 0.8, 0.5), fromHsl(h, s * 0.8, 0.36)];
 }

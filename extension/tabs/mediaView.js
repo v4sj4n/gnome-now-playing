@@ -5,6 +5,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {Cover} from '../ui/cover.js';
+import {playerAccent} from '../ui/playerColors.js';
 import {WavySlider} from '../ui/wavySlider.js';
 import {SECONDARY_OPACITY, button, clickable, clock, mode, placeholder, sensitive} from '../ui/controls.js';
 
@@ -19,7 +20,8 @@ const VERTICAL = Clutter.Orientation.VERTICAL;
  * and updateCover() when the artwork changes.
  */
 export class MediaView {
-    constructor({players, artwork, panel}) {
+    constructor({players, artwork, panel, settings}) {
+        this._settings = settings;
         this._players = players;
         this._panel = panel;
         this._dragging = false;
@@ -90,7 +92,7 @@ export class MediaView {
 
         this.slider = new WavySlider();
         this.slider.add_style_class_name('np-seek');
-        this.slider.setAccent(artwork.accent);
+        this.slider.setAccent(playerAccent(settings, artwork));
         this.slider.accessible_name = 'Playback position';
         this._seekRow = new St.Bin({child: this.slider, style_class: 'np-seek-row'});
         this._player.add_child(this._seekRow);
@@ -147,7 +149,7 @@ export class MediaView {
 
     updateCover(artwork) {
         this.cover.sync(artwork);
-        this.slider.setAccent(artwork.accent);
+        this.slider.setAccent(playerAccent(this._settings, artwork));
     }
 
     syncSources() {
