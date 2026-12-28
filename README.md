@@ -173,19 +173,19 @@ Click the gear beside the weather on Home or open **Extensions → Notchbar → 
 
 ### Choose a view for each monitor
 
-In **Panel → Displays**, select a **Monitor**, then choose its **Top bar view**. Repeat for each display.
+**Panel → Displays** lists every connected monitor. Expand one and choose its **Dropdown position**.
 Notchbar remembers the choice by connector, so changing which monitor is primary keeps your choices in place.
 
-| View | What appears in the top bar |
+| Position | What appears in the top bar |
 | --- | --- |
-| **Automatic** | Uses the settings under **Automatic placement**. |
-| **Notch** | Centers the button around the camera cutout or creates a simulated notch on a flat display. |
-| **AppIndicator** | Shows a compact native Shell button on the right. It opens the same dashboard without a separate tray service. |
+| **Automatic** | **Center** on a display with a camera notch, **Right** on any other. |
+| **Center** | Centers the button around the camera cutout or creates a simulated notch on a flat display. |
+| **Right** | Shows a compact native Shell button at the far left of the app indicators. It opens the same dashboard without a separate tray service. |
 
-For extra monitors, enable **Show on all displays** in Veme. For example, you can use **Notch** on a laptop
-and **AppIndicator** on an external monitor.
+For extra monitors, enable **Show on all displays** in Veme. For example, you can use **Center** on a laptop
+and **Right** on an external monitor. Extra top bars keep the clock and weather on the left.
 
-<img src="docs/preview-preferences.png" width="520" alt="Notchbar preferences showing Monitor and Top bar view in the Displays group">
+<img src="docs/preview-preferences.png" width="520" alt="Notchbar preferences with one expandable row per monitor in the Displays group">
 
 ### Settings reference
 
@@ -195,8 +195,6 @@ Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 | --- | --- |
 | `monitor-views` | Per-connector choices of `notch` or `indicator`. Unlisted connectors use Automatic. |
 | `open-dashboard` | Open Home by default. Turn off to follow the top bar activity. |
-| `wrap-notch` | Use a physical cutout when available in Automatic mode. |
-| `extra-display-notch` | Extend automatic wrapping to Veme’s extra displays. |
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
 | `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
 | `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |

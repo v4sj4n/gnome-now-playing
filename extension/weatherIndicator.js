@@ -4,14 +4,15 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
-/** The current weather on the left of the top bar, beside the date when that is there too. */
+/** The current weather beside the date. onActivate opens the calendar that the date opens. */
 export const WeatherIndicator = GObject.registerClass(
 class NotchbarWeather extends PanelMenu.Button {
-    _init(settings, weather) {
+    _init(settings, weather, onActivate) {
         // No menu of its own: the calendar of the date already has the forecast.
         super._init(0.5, 'Weather', true);
         this._settings = settings;
         this._weather = weather;
+        this._onActivate = onActivate;
         const box = new St.BoxLayout({style_class: 'np-bar-weather'});
         this._icon = new St.Icon({style_class: 'system-status-icon', y_align: Clutter.ActorAlign.CENTER});
         this._label = new St.Label({y_align: Clutter.ActorAlign.CENTER});
@@ -34,7 +35,7 @@ class NotchbarWeather extends PanelMenu.Button {
     }
 
     _openCalendar() {
-        Main.panel.statusArea.dateMenu?.menu.toggle();
+        this._onActivate();
         return Clutter.EVENT_STOP;
     }
 
@@ -48,7 +49,7 @@ class NotchbarWeather extends PanelMenu.Button {
         this.accessible_name = [current.temp, current.condition, current.location].filter(Boolean).join(', ');
     }
 
-    /** Puts it right after the date, or last on the left while the date is elsewhere. */
+    /** On the primary top bar, puts it right after the date, or last on the left while the date is elsewhere. */
     place() {
         const box = Main.panel._leftBox;
         const date = Main.panel.statusArea.dateMenu?.container;

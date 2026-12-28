@@ -159,7 +159,8 @@ export default class Notchbar extends Extension {
             'notify::enable-animations', () => this._syncMotion(),
             'notify::reduced-motion', () => this._syncMotion(), this);
         Main.panel.addToStatusArea(this.uuid, this.button, 0, 'right');
-        this.weatherIndicator = new WeatherIndicator(this.settings, this.weather);
+        this.weatherIndicator = new WeatherIndicator(this.settings, this.weather,
+            () => Main.panel.statusArea.dateMenu?.menu.toggle());
         Main.panel.addToStatusArea(`${this.uuid}-weather`, this.weatherIndicator, -1, 'left');
         this.notch = new Notch(this.settings, this.button, row, gap, lead, tail,
             () => this.weatherIndicator?.place(), () => this._syncTitle());

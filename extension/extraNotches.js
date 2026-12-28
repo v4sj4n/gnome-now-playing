@@ -13,8 +13,9 @@ import {Panel} from './panel.js';
 import {PopupHover} from './ui/popupHover.js';
 import {Pill} from './ui/pill.js';
 import {monitorMode} from './services/displayMode.js';
-import {computeEmulatedCutout, shouldShowExtraDisplayNotch} from './services/notchGeometry.js';
+import {computeEmulatedCutout} from './services/notchGeometry.js';
 import {VEME_ALL_DISPLAYS_KEY, VEME_UUID, loadVemeSettings} from './services/veme.js';
+import {WeatherIndicator} from './weatherIndicator.js';
 
 class ExtraNotch {
     constructor(manager, monitor, vemeEntry, compact) {
@@ -47,6 +48,7 @@ class ExtraNotch {
                 style_class: 'veme-panel-pill veme-right-pill veme-apps-pill',
                 y_expand: true,
             });
+            // Far left of the app indicators.
             this._vemePanel._rightBox.insert_child_at_index(this._chrome, 0);
         } else {
             this._chrome = new St.Widget({
@@ -118,15 +120,13 @@ class ExtraNotch {
         this._appliedPanelHeight = null;
     }
 
-    // Move Veme's centered clock next to Activities so the notch never covers it.
+    // Older Veme versions center the clock. Move it next to Activities so the notch never covers it.
     _moveClockToLeft() {
         const clock = this._vemePanel?._clockButton;
         const leftBox = this._vemePanel?._leftBox;
-        if (!clock || !leftBox || clock.get_parent() === leftBox)
+        if (!clock || !leftBox || clock.get_parent() !== this._vemePanel._centerBox)
             return;
         const parent = clock.get_parent();
-        if (!parent)
-            return;
         this._origClockParent = parent;
         this._origClockIndex = parent.get_children().indexOf(clock);
         parent.remove_child(clock);
@@ -315,6 +315,7 @@ export class ExtraNotches {
         this.onMenuStateChanged = onMenuStateChanged;
 
         this._entries = new Map();
+        this._weathers = new Map();
         this._veme = null;
         this._vemeSettings = null;
         this._injections = new InjectionManager();
@@ -325,9 +326,7 @@ export class ExtraNotches {
                 this._attachVeme(extension);
         }, this);
         settings.connectObject(
-            'changed::extra-display-notch', () => this.sync(),
             'changed::monitor-views', () => this.sync(),
-            'changed::wrap-notch', () => this.sync(),
             this);
         Main.layoutManager.connectObject('monitors-changed', () => this._queueSync(), this);
         global.display.connectObject('workareas-changed', () => this._placeAll(), this);
@@ -400,6 +399,19 @@ export class ExtraNotches {
         for (const entry of this._entries.values())
             entry.destroy();
         this._entries.clear();
+        for (const weather of this._weathers.values())
+            weather.destroy();
+        this._weathers.clear();
+    }
+
+    // Beside the clock of an extra top bar, as on the primary one.
+    _syncWeather(monitorIndex, panel) {
+        if (!panel._leftBox || this._weathers.has(monitorIndex))
+            return;
+        const weather = new WeatherIndicator(this.settings, this.panelServices.weather, () =>
+            this._extraPanels.toggleMenu(Main.panel.statusArea.dateMenu?.menu, panel._clockButton));
+        panel._leftBox.add_child(weather.container);
+        this._weathers.set(monitorIndex, weather);
     }
 
     _vemeExtraPanels() {
@@ -407,14 +419,11 @@ export class ExtraNotches {
     }
 
     sync() {
-        const enabled = this.settings.get_boolean('extra-display-notch');
-        const wrapNotch = this.settings.get_boolean('wrap-notch');
         const vemeActive = !!this._veme;
         const vemeExtraTopBar = this._vemeSettings
             ? this._vemeSettings.get_boolean(VEME_ALL_DISPLAYS_KEY)
             : false;
 
-        const automatic = shouldShowExtraDisplayNotch({enabled, wrapNotch, vemeActive, vemeExtraTopBar});
         if (!vemeActive || !vemeExtraTopBar) {
             this._clearEntries();
             this.onMotionChange();
@@ -430,12 +439,13 @@ export class ExtraNotches {
             const monitor = Main.layoutManager.monitors.find(m => m.index === monitorIndex);
             if (!monitor || !vemeEntry.box?.get_stage())
                 continue;
+            this._syncWeather(monitorIndex, vemeEntry.panel);
             const mode = monitorMode(this.settings, monitor);
-            const compact = mode === 'indicator';
+            const compact = mode === 'indicator' ||
+                (mode === 'auto' && !(findMonitorCutout(monitor)?.geometry.minPanelHeight > 0));
             if (compact && !vemeEntry.panel._rightBox)
                 continue;
-            if (mode !== 'auto' || automatic)
-                wanted.set(monitorIndex, {monitor, vemeEntry, compact});
+            wanted.set(monitorIndex, {monitor, vemeEntry, compact});
         }
 
         for (const [index, entry] of [...this._entries]) {

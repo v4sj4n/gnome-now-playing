@@ -216,7 +216,6 @@ export class Notch {
         }, this);
         settings.connectObject(
             'changed::monitor-views', () => this._attach(Main.extensionManager.lookup(TOPBAR)),
-            'changed::wrap-notch', () => this._attach(Main.extensionManager.lookup(TOPBAR)),
             'changed::date-on-left', () => this._onDateSettingChanged(),
             'changed::hide-activities', () => this._syncActivities(),
             this);
@@ -323,7 +322,7 @@ export class Notch {
         const changed = this._mode !== mode;
         this._mode = mode;
         this.compact = mode === 'indicator';
-        const wrap = mode === 'notch' || (!this.compact && this._settings.get_boolean('wrap-notch'));
+        const wrap = !this.compact;
         this._wrap = wrap;
         if (changed)
             this._onViewChanged();

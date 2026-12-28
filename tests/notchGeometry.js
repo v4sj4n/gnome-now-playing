@@ -9,7 +9,6 @@ import {
     parseCutoutGeometry,
     parseDtCutout,
     projectCutout,
-    shouldShowExtraDisplayNotch,
 } from '../extension/services/notchGeometry.js';
 
 let failures = 0;
@@ -169,14 +168,6 @@ test('computeEmulatedCutout centers an emulated notch inside extra displays', ()
     equal(computeEmulatedCutout(0, 32), null);
     equal(computeEmulatedCutout(1920, 0), null);
     equal(computeEmulatedCutout(1920, 32, {width: 0}), null);
-});
-
-test('shouldShowExtraDisplayNotch requires enabled option, wrap-notch, and active Veme extra bar', () => {
-    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: true, vemeExtraTopBar: true}), true);
-    equal(shouldShowExtraDisplayNotch({enabled: false, wrapNotch: true, vemeActive: true, vemeExtraTopBar: true}), false);
-    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: false, vemeActive: true, vemeExtraTopBar: true}), false);
-    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: false, vemeExtraTopBar: true}), false);
-    equal(shouldShowExtraDisplayNotch({enabled: true, wrapNotch: true, vemeActive: true, vemeExtraTopBar: false}), false);
 });
 
 if (failures) {
