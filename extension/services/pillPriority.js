@@ -8,13 +8,19 @@ export const DOT_COLORS = {
     media: '#3584e4',
     pomodoro: '#e66100',
     shelf: '#2ec27e',
+    awake: '#f8e45c',
 };
 
 export const PRIORITY_TABS = {'ai-waiting': 'ai', 'ai-working': 'ai', media: 'media', pomodoro: 'utilities'};
 
-// In follow mode an idle pill keeps the last tab.
-export function openingTab(priority, dashboard) {
-    return dashboard ? 'home' : PRIORITY_TABS[priority] ?? null;
+// How long the panel remembers its tab after it closes.
+export const REMEMBER_TAB_MS = 60_000;
+
+/** The tab to open on, or null to stay on the one that was open `closedMs` ago. */
+export function openingTab(priority, dashboard, closedMs = Infinity) {
+    if (closedMs >= 0 && closedMs < REMEMBER_TAB_MS)
+        return null;
+    return dashboard ? 'home' : PRIORITY_TABS[priority] ?? 'home';
 }
 
 export const PRIORITY_MODES = ['ai', 'waiting', 'music'];
@@ -62,9 +68,9 @@ export function formatElapsedMinutes(startedAtMs, nowMs = Date.now()) {
 /**
  * The dot colors shown beside the pill wings for tasks that are active but did not win
  * the priority, in priority order. The primary task never gets a dot of its own. Files on
- * the shelf never win, so they always have theirs.
+ * the shelf and keep awake never win, so they always have theirs.
  */
-export function getDotBadges({aiActive = false, mediaPlaying, pomodoroRunning, shelfFilled, primaryPriority}) {
+export function getDotBadges({aiActive = false, mediaPlaying, pomodoroRunning, shelfFilled, awake, primaryPriority}) {
     const dots = [];
     const showingAi = primaryPriority === 'ai-waiting' || primaryPriority === 'ai-working';
     if (aiActive && !showingAi)
@@ -75,5 +81,7 @@ export function getDotBadges({aiActive = false, mediaPlaying, pomodoroRunning, s
         dots.push(DOT_COLORS.pomodoro);
     if (shelfFilled)
         dots.push(DOT_COLORS.shelf);
+    if (awake)
+        dots.push(DOT_COLORS.awake);
     return dots;
 }

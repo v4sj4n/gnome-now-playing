@@ -14,6 +14,7 @@ const SEEK_BAR_STYLES = [
     ['hills', 'Hills', 'Soft hills roll along the line while the music plays'],
     ['wave', 'Wave', 'The line itself is a wave while the music plays'],
     ['line', 'Plain', 'A straight line that does not move'],
+    ['fingerprint', 'Fingerprint', 'Bars record how loud the song is as you hear it. Needs PipeWire’s tools'],
 ];
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
 const PRIORITY_OPTIONS = [

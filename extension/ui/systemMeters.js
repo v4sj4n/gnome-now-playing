@@ -37,11 +37,12 @@ export class SystemMeters {
         const storage = meter(row, 'Disk');
         const temperature = meter(row, 'Temp');
         sysStats.connectObject('updated', (_service, stats) => {
-            const {cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, tempCelsius} = stats;
+            const {cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, tempCelsius, temps} = stats;
             cpu(cpuPercent);
             memory(ramTotal ? 100 * ramUsed / ramTotal : null);
             storage(diskTotal ? 100 * diskUsed / diskTotal : null);
-            temperature(tempCelsius, '°');
+            // The hottest sensor of all can be a voltage regulator. It only stands in without one for the CPU.
+            temperature(temps.cpu ?? tempCelsius, '°');
         }, this.actor);
     }
 }

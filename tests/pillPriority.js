@@ -1,5 +1,5 @@
 import System from 'system';
-import {DOT_COLORS, rankPriority, formatElapsedMinutes, getDotBadges} from '../extension/services/pillPriority.js';
+import {DOT_COLORS, REMEMBER_TAB_MS, rankPriority, openingTab, formatElapsedMinutes, getDotBadges} from '../extension/services/pillPriority.js';
 
 // Tests for the pure pill helpers in extension/services/pillPriority.js:
 // which task wins the collapsed notch pill, the elapsed-minutes label, and
@@ -71,6 +71,22 @@ for (const [state, expected] of modeCases)
     test(`rankPriority mode=${state.mode} ${JSON.stringify(state)} -> ${expected}`,
         () => equal(rankPriority(state), expected));
 
+test('openingTab stays on the tab that was open less than a minute ago', () => {
+    equal(openingTab('idle', true, 5000), null);
+    equal(openingTab('media', false, REMEMBER_TAB_MS - 1), null);
+});
+
+test('openingTab forgets the tab after a minute', () => {
+    equal(openingTab('media', true, REMEMBER_TAB_MS), 'home');
+    equal(openingTab('media', false, REMEMBER_TAB_MS), 'media');
+    equal(openingTab('idle', false, REMEMBER_TAB_MS), 'home');
+    equal(openingTab('idle', true), 'home');
+});
+
+test('openingTab forgets the tab when the clock went back', () => {
+    equal(openingTab('idle', true, -5000), 'home');
+});
+
 test('formatElapsedMinutes floors to whole minutes', () => {
     equal(formatElapsedMinutes(0, 0), '0m');
     equal(formatElapsedMinutes(0, 59_999), '0m');
@@ -98,6 +114,7 @@ const dotCases = [
     [{mediaPlaying: false, pomodoroRunning: false, primaryPriority: 'ai-waiting'}, []],
     [{mediaPlaying: false, pomodoroRunning: false, shelfFilled: true, primaryPriority: 'idle'}, [DOT_COLORS.shelf]],
     [{mediaPlaying: true, pomodoroRunning: false, shelfFilled: true, primaryPriority: 'ai-working'}, [DOT_COLORS.media, DOT_COLORS.shelf]],
+    [{mediaPlaying: false, pomodoroRunning: false, awake: true, primaryPriority: 'idle'}, [DOT_COLORS.awake]],
     [{aiActive: true, mediaPlaying: true, pomodoroRunning: false, shelfFilled: false, primaryPriority: 'media'}, [DOT_COLORS.ai]],
     [{aiActive: true, mediaPlaying: true, pomodoroRunning: true, shelfFilled: true, primaryPriority: 'media'}, [DOT_COLORS.ai, DOT_COLORS.pomodoro, DOT_COLORS.shelf]],
     [{aiActive: true, mediaPlaying: true, pomodoroRunning: false, shelfFilled: false, primaryPriority: 'ai-waiting'}, [DOT_COLORS.media]],

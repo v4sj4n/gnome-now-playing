@@ -86,13 +86,13 @@ export class DashboardView {
         }, 'icon-button flat np-small', new St.Icon({icon_name: 'emblem-system-symbolic'})));
         this.actor.add_child(header);
 
-        this._media = new MediaView(context);
+        this._media = new MediaView({...context, edge: true});
         this._media.actor.add_style_class_name('np-card');
         this.actor.add_child(this._media.actor);
         pair(this.actor, new TimerCard(context).actor, agentCard(context));
         this.actor.add_child(new SystemMeters(context).actor);
 
-        const history = shortcut('Clipboard', 'edit-paste-symbolic', () => panel.setTab('utilities'));
+        const history = shortcut('Clipboard', 'edit-paste-symbolic', () => panel.setTab('clipboard'));
         const files = shortcut('Shelf', 'folder-download-symbolic', () => panel.setTab('shelf'));
         pair(this.actor, history.actor, files.actor);
         const syncHistory = () => {

@@ -3,8 +3,10 @@
 | To change | Start here |
 | --- | --- |
 | Tab order, icon, name or view class | `extension/panel.js` → `TABS` |
+| Tab selector and the liquid behind the selected tab | `extension/ui/tabBar.js`, with its springs in `extension/services/liquidTabs.js` |
 | Dashboard layout and shortcuts | `extension/tabs/dashboardView.js` |
 | Player and seek behavior | `extension/tabs/mediaView.js` and `extension/ui/wavySlider.js` |
+| Bars of the fingerprint seek bar | `extension/services/fingerprints.js`, fed by `extension/spectrum.js` |
 | Shared timer, weather button and meters | `extension/ui/timerCard.js`, `weather.js` and `systemMeters.js` |
 | Collapsed button and hover behavior | `extension/ui/pill.js` and `popupHover.js` |
 | Popup placement | `extension/notch.js` for the primary display, `extension/extraNotches.js` for Veme bars |

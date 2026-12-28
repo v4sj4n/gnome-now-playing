@@ -10,6 +10,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {Artwork} from './artwork.js';
 import {DeviceGreeting} from './deviceGreeting.js';
 import {ExtraNotches} from './extraNotches.js';
+import {Fingerprints} from './services/fingerprints.js';
 import {Flight} from './flight.js';
 import {Hint} from './hint.js';
 import {LiquidDrop} from './liquidDrop.js';
@@ -33,6 +34,9 @@ import {SIDES} from './services/joyconSettings.js';
 import {PolyDrop} from './services/polydrop.js';
 import {ProviderStats} from './services/providerStats.js';
 import {PomodoroTimer} from './services/pomodoroTimer.js';
+import {KeepAwake} from './services/keepAwake.js';
+import {NoteStore} from './services/noteStore.js';
+import {ToolState} from './services/toolState.js';
 import {FanControlService} from './services/fanControlService.js';
 import {ShelfStore} from './services/shelfStore.js';
 import {SysStatsService} from './services/sysStatsService.js';
@@ -52,9 +56,13 @@ export default class Notchbar extends Extension {
         this.players = new Players();
         this.artwork = new Artwork(this.settings);
         this.spectrum = new Spectrum();
+        this.fingerprints = new Fingerprints();
+        this.spectrum.onLoudness = (player, level, seconds) => this.fingerprints.hear(player, level, seconds);
         this.pomodoro = new PomodoroTimer(this.settings);
         this.weather = new WeatherService(this.settings);
         this.clipboard = new ClipboardStore(this.settings);
+        this.keepAwake = new KeepAwake();
+        this.note = new NoteStore();
         this.sysStats = new SysStatsService();
         this.fanControl = new FanControlService();
         this.aggregator = new AgentAggregator(this.settings);
@@ -83,11 +91,15 @@ export default class Notchbar extends Extension {
         this.hint = new Hint(this.settings, this.button, this.pill.gap);
         const panelServices = {
             settings: this.settings,
+            fingerprints: this.fingerprints,
             getPriority: () => this._priority,
             openPreferences: () => this.openPreferences(),
             pomodoro: this.pomodoro,
             weather: this.weather,
             clipboard: this.clipboard,
+            keepAwake: this.keepAwake,
+            note: this.note,
+            tools: new ToolState(),
             sysStats: this.sysStats,
             fanControl: this.fanControl,
             aggregator: this.aggregator,
@@ -95,6 +107,7 @@ export default class Notchbar extends Extension {
             shelf: this.shelf,
             polydrop: this.polydrop,
             providerIcon,
+            icon: name => new Gio.FileIcon({file: this.dir.get_child('icons').get_child(name)}),
         };
         this.panel = new Panel(this.button.menu, this.players, this.artwork, panelServices);
 
@@ -130,6 +143,7 @@ export default class Notchbar extends Extension {
             'state-changed', () => this._updatePill(),
             this);
         this.aggregator.connectObject('changed', () => this._updatePill(), this);
+        this.keepAwake.connectObject('changed', () => this._updatePill(), this);
         this.shelf.connectObject('changed', () => this._updatePill(), this);
         this.polydrop.connectObject('finished', (_polydrop, transfer) =>
             Main.notify(`PolyDrop: ${transfer.device}`, transferStatus(transfer)), this);
@@ -153,6 +167,7 @@ export default class Notchbar extends Extension {
             'changed::show-title', () => this._syncTitle(),
             'changed::pill-priority', () => this._updatePill(),
             'changed::player-colors', () => this._updateCover(),
+            'changed::seek-bar-style', () => this._syncMotion(),
             'changed::joycon-greeting', () => this._syncJoycons(),
             'changed::device-greeting', () => this._syncBluetooth(),
             this);
@@ -304,6 +319,7 @@ export default class Notchbar extends Extension {
             mediaPlaying,
             pomodoroRunning,
             shelfFilled: this.shelf.items.length > 0,
+            awake: this.keepAwake.active,
             primaryPriority: priority,
         });
 
@@ -347,7 +363,7 @@ export default class Notchbar extends Extension {
     }
 
     _updateCover() {
-        this.pill.cover.sync(this.artwork);
+        this.pill.syncCover(this.artwork);
         this.visualizer.accent = playerAccent(this.settings, this.artwork);
         this.panel.updateCover(this.artwork);
         this.extraNotches?.updateCover(this.artwork);
@@ -384,7 +400,10 @@ export default class Notchbar extends Extension {
         const large = this.button.menu.isOpen || (this.extraNotches?.hasOpenMenu() ?? false);
         this.artwork.setMode({play, large});
         const showSpectrum = play && ((primaryVisible && !this.notch?.compact) || extraVisible);
-        this.spectrum.listen(showSpectrum ? player : null);
+        // The fingerprint of a song is recorded whatever the bar shows.
+        const record = !!(player?.playing && player.title && player.length > 0) &&
+            this.settings.get_string('seek-bar-style') === 'fingerprint';
+        this.spectrum.listen(showSpectrum || record ? player : null);
         this.visualizer.sync(showSpectrum, animate);
         this.title.sync(play, animate && primaryVisible && this.title.visible);
     }
@@ -407,6 +426,7 @@ export default class Notchbar extends Extension {
         this.artwork.disconnectObject(this);
         this.pomodoro.disconnectObject(this);
         this.aggregator.disconnectObject(this);
+        this.keepAwake.disconnectObject(this);
         this.shelf.disconnectObject(this);
         this.polydrop.disconnectObject(this);
         this.button.menu.disconnectObject(this);
@@ -449,6 +469,7 @@ export default class Notchbar extends Extension {
         this.artwork = null;
         this.spectrum.destroy();
         this.spectrum = null;
+        this.fingerprints = null;
         this.players.destroy();
         this.players = null;
         this.pomodoro.destroy();
@@ -457,6 +478,10 @@ export default class Notchbar extends Extension {
         this.weather = null;
         this.clipboard.destroy();
         this.clipboard = null;
+        this.keepAwake.destroy();
+        this.keepAwake = null;
+        this.note.destroy();
+        this.note = null;
         this.fanControl.destroy();
         this.fanControl = null;
         this.sysStats.destroy();

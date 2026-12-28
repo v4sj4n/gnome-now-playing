@@ -188,11 +188,11 @@ class Player extends EventEmitter {
     }
 
     _update() {
-        const metadata = {};
-        for (const [key, value] of Object.entries(this._proxy.Metadata ?? {}))
-            metadata[key] = value.recursiveUnpack();
-        const artists = metadata['xesam:artist'];
-        const title = label(metadata['xesam:title']);
+        // Only unpack the metadata keys actually used — avoids unpacking every key.
+        const meta = this._proxy.Metadata ?? {};
+        const unpack = key => meta[key]?.recursiveUnpack();
+        const artists = unpack('xesam:artist');
+        const title = label(unpack('xesam:title'));
         const playing = this._proxy.PlaybackStatus === 'Playing';
         if (playing && !this.playing)
             this.startedAt = GLib.get_monotonic_time();
@@ -203,10 +203,10 @@ class Player extends EventEmitter {
         this.playing = playing;
         this.title = title;
         this.artist = label(Array.isArray(artists) ? artists.filter(a => typeof a === 'string').join(', ') : artists);
-        this.album = label(metadata['xesam:album']);
-        this.artUrl = string(metadata['mpris:artUrl']);
-        this.length = Number(metadata['mpris:length'] ?? 0) / 1e6 || 0;
-        this._trackId = string(metadata['mpris:trackid']);
+        this.album = label(unpack('xesam:album'));
+        this.artUrl = string(unpack('mpris:artUrl'));
+        this.length = Number(unpack('mpris:length') ?? 0) / 1e6 || 0;
+        this._trackId = string(unpack('mpris:trackid'));
         this.emit('changed');
         this.refreshPosition();
     }

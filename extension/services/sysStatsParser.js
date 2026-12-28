@@ -3,6 +3,13 @@
 // GNOME Shell (the service module imports resource:/// shell modules that
 // plain gjs cannot load). No GI imports here.
 
+function cpuTimes(line) {
+    const fields = line.trim().split(/\s+/).slice(1).map(Number);
+    const idle = (fields[3] ?? 0) + (fields[4] ?? 0); // idle + iowait
+    const total = fields.reduce((sum, value) => sum + value, 0);
+    return {idle, total};
+}
+
 /**
  * Parses the aggregate 'cpu ' line of /proc/stat (not the per-CPU 'cpuN'
  * lines) into {idle, total} jiffies; idle includes iowait. Returns null when
@@ -10,12 +17,27 @@
  */
 export function parseCpuTimes(stat) {
     const line = stat.split('\n').find(l => l.startsWith('cpu '));
-    if (!line)
-        return null;
-    const fields = line.trim().split(/\s+/).slice(1).map(Number);
-    const idle = (fields[3] ?? 0) + (fields[4] ?? 0); // idle + iowait
-    const total = fields.reduce((sum, value) => sum + value, 0);
-    return {idle, total};
+    return line ? cpuTimes(line) : null;
+}
+
+/** The same per core, from the 'cpuN' lines, as a Map of core number to {idle, total}. */
+export function parseCoreTimes(stat) {
+    const cores = new Map();
+    for (const line of stat.split('\n')) {
+        const match = /^cpu(\d+)\s/.exec(line);
+        if (match)
+            cores.set(Number(match[1]), cpuTimes(line));
+    }
+    return cores;
+}
+
+/**
+ * The numbers of the efficiency cores, from a Map of core number to its speed, in any unit.
+ * Empty when all cores are alike: equal cores can still boost a little differently.
+ */
+export function efficiencyCores(speeds) {
+    const fastest = Math.max(0, ...speeds.values());
+    return new Set([...speeds].filter(([, speed]) => speed > 0 && speed < fastest * 0.85).map(([id]) => id));
 }
 
 /**
@@ -132,4 +154,25 @@ export function summarizeTemperatures(readings) {
     }
 
     return {tempCelsius: maxAll, temps};
+}
+
+/** The hottest sensor of each kind of core, on machines whose sensors tell them apart. */
+export function clusterTemperatures(readings) {
+    const hottest = pattern => {
+        const values = readings.filter(({label}) => pattern.test(label.trim())).map(({celsius}) => celsius);
+        return values.length ? Math.max(...values) : null;
+    };
+    return {efficiency: hottest(/^e-cluster\b/i), performance: hottest(/^p-cluster\b/i)};
+}
+
+/**
+ * Parses the agx_stats file of an Apple GPU into {busyNs, clockHz}, where busyNs only counts up.
+ * Null for what the driver does not tell.
+ */
+export function parseAgxStats(text) {
+    const number = key => {
+        const match = new RegExp(`^${key} (\\d+)$`, 'm').exec(text);
+        return match ? Number(match[1]) : null;
+    };
+    return {busyNs: number('busy_ns'), clockHz: number('achieved_frequency_hz')};
 }

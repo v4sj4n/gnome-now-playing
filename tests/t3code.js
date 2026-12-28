@@ -84,6 +84,9 @@ test('usage is summed for one provider, today and in all', () => {
     equal(usage.today.tokens, 10);
     equal(usage.month.tokens, 20);
     equal(usage.month.cost, 2);
+    equal(usage.days.length, 30);
+    equal(usage.days[29], 10);
+    equal(usage.days.reduce((a, b) => a + b), 20);
     equal(sumUsage('{}', 'claude', '2026-01-02').month.tokens, 0);
 });
 test('tokens and resets are short', () => {

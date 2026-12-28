@@ -10,18 +10,19 @@ import {AppleMusic} from './applemusic.js';
 
 Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
 Gio._promisify(Gio.File.prototype, 'read_async');
+Gio._promisify(Gio.File.prototype, 'query_info_async', 'query_info_finish');
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 Gio._promisify(Gio.Subprocess.prototype, 'wait_check_async');
 Gio._promisify(Gly.Loader.prototype, 'load_async');
 Gio._promisify(Gly.Image.prototype, 'next_frame_async');
 
-const STILL_SIZE = 640;
-const MAX_STILL_BYTES = 20 * 1024 * 1024;
+const STILL_SIZE = 256;
+const MAX_STILL_BYTES = 8 * 1024 * 1024;
 const MAX_STILL_PIXELS = 40e6;
 const CHUNK_BYTES = 256 * 1024;
 // The top bar's cover is a few dozen pixels wide, the panel's a few hundred.
-const SMALL = {size: 96, maxFps: 15};
-const LARGE = {size: 640, maxFps: 30};
+const SMALL = {size: 64, maxFps: 12};
+const LARGE = {size: 384, maxFps: 24};
 // A track that is skipped straight past is not worth a lookup.
 const LOOKUP_DELAY = 1500;
 const DEFAULT_ACCENT = '#ffffff';
@@ -254,9 +255,17 @@ export class Artwork extends EventEmitter {
     async _read(url, cancellable) {
         if (!/^(https?|file):\/\//.test(url))
             throw new Error('its address is not a file or a web page');
-        const source = url.startsWith('file')
-            ? await Gio.File.new_for_uri(url).read_async(GLib.PRIORITY_DEFAULT, cancellable)
-            : await this._apple.open(url, cancellable);
+        // File streams are seekable — pass directly to Gly, avoiding a full memory copy.
+        if (url.startsWith('file')) {
+            const file = Gio.File.new_for_uri(url);
+            const info = await file.query_info_async('standard::size',
+                Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
+            if (info.get_size() > MAX_STILL_BYTES)
+                throw new Error('it is too large');
+            return file.read_async(GLib.PRIORITY_DEFAULT, cancellable);
+        }
+        // HTTP streams are not seekable — buffer with a size limit.
+        const source = await this._apple.open(url, cancellable);
         const picture = Gio.MemoryInputStream.new();
         try {
             for (let left = MAX_STILL_BYTES; ;) {
@@ -276,6 +285,10 @@ export class Artwork extends EventEmitter {
     _show(pixels, size, rowstride, format) {
         const context = global.stage.context.get_backend().get_cogl_context();
         this.content.set_data(context, pixels, format, size, size, rowstride);
+        // Diagnostic: log every 300 frames (~10s at 30fps) to track texture churn.
+        this._frameCount = (this._frameCount ?? 0) + 1;
+        if (this._frameCount % 300 === 0)
+            console.debug(`Notchbar: artwork frames rendered: ${this._frameCount}`);
     }
 
     _delay(ms) {

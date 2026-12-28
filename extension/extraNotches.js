@@ -75,26 +75,35 @@ class ExtraNotch {
             getPanelBox: () => this._vemeBox,
             getMonitor: () => this._currentMonitor(),
         });
-        this.panel = new Panel(this.button.menu, manager.players, manager.artwork, manager.panelServices);
-        this._liquidDrop = new LiquidDrop(this.button, this._pill.gap, this.panel, {
-            wings: [lead, tail],
-            getPassengers: () => this._pill.flights(this.panel),
-            getPanelBox: () => this._vemeBox,
-            hasCamera: () => !this._emulated,
-        });
+
+        // Heavy objects (Panel, LiquidDrop) are created lazily on first menu open via
+        // _ensureHeavy(), saving memory for monitors whose menu is never opened. ShelfDrop
+        // and PopupHover stay eager: file drops and hovering can be what opens it first.
+        this.panel = null;
+        this._liquidDrop = null;
+        this._wings = [lead, tail];
 
         this._shelfDrop = new ShelfDrop(this.button, uris => manager.onFilesDropped(uris, this), {
             getPanelBox: () => this._vemeBox,
             getMonitor: () => this._currentMonitor(),
         });
 
-        this._hover = new PopupHover(this.button, this.panel, this._settings);
+        this._hover = new PopupHover(this.button, null, this._settings);
+
+        // Intercept menu.open to create heavy objects just before the first open.
+        // LiquidDrop must exist before actor.open is called, since it overrides it.
+        const origOpen = this.button.menu.open.bind(this.button.menu);
+        this.button.menu.open = animate => {
+            this._ensureHeavy();
+            origOpen(animate);
+        };
+
         this.button.menu.connectObject('open-state-changed', (_menu, open) => {
             this._manager.onMotionChange();
             this._manager.onMenuStateChanged?.(this._monitor.index, open);
-            this.panel.sync();
-            this.panel.syncSources();
-            this._liquidDrop.syncPassengers();
+            this.panel?.sync();
+            this.panel?.syncSources();
+            this._liquidDrop?.syncPassengers();
         }, this);
         this.button.connectObject(
             'notify::mapped', () => this._manager.onMotionChange(),
@@ -107,6 +116,20 @@ class ExtraNotch {
             this._moveClockToLeft();
         this.updateCover(manager.artwork);
         this.applyState(manager.getPillState());
+    }
+
+    _ensureHeavy() {
+        if (this.panel || this._destroyed)
+            return;
+        const manager = this._manager;
+        this.panel = new Panel(this.button.menu, manager.players, manager.artwork, manager.panelServices);
+        this._liquidDrop = new LiquidDrop(this.button, this._pill.gap, this.panel, {
+            wings: this._wings,
+            getPassengers: () => this._pill.flights(this.panel),
+            getPanelBox: () => this._vemeBox,
+            hasCamera: () => !this._emulated,
+        });
+        this._hover.panel = this.panel;
     }
 
     get isOpen() {
@@ -263,8 +286,8 @@ class ExtraNotch {
     updateCover(artwork) {
         if (this._destroyed)
             return;
-        this._pill.cover.sync(artwork);
-        this.panel.updateCover(artwork);
+        this._pill.syncCover(artwork);
+        this.panel?.updateCover(artwork);
     }
 
     destroy() {
@@ -272,6 +295,7 @@ class ExtraNotch {
             return;
         this._destroyed = true;
         this._hover.destroy();
+        this._hover = null;
         this._shelfDrop.destroy();
         this._shelfDrop = null;
         this.button.menu.disconnectObject(this);
@@ -280,7 +304,7 @@ class ExtraNotch {
         this._resetPanelHeight();
         if (!this.compact)
             this._restoreClock();
-        this._liquidDrop.destroy();
+        this._liquidDrop?.destroy();
         this._liquidDrop = null;
         this._hint.destroy();
         this._hint = null;
@@ -506,15 +530,15 @@ export class ExtraNotches {
         for (const entry of this._entries.values()) {
             if (!entry.isOpen)
                 continue;
-            entry.panel.sync();
-            entry.panel.syncSources();
+            entry.panel?.sync();
+            entry.panel?.syncSources();
         }
     }
 
     updateTime() {
         for (const entry of this._entries.values()) {
             if (entry.isOpen)
-                entry.panel.updateTime();
+                entry.panel?.updateTime();
         }
     }
 

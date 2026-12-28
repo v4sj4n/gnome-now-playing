@@ -31,8 +31,6 @@ export function dashboardWeather({weather, panel}) {
         if (app) {
             panel.closeMenu();
             app.activate();
-        } else if (weather.current) {
-            panel.setTab('utilities');
         } else {
             weather.refresh().catch(logError);
         }

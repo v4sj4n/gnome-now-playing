@@ -11,12 +11,19 @@ import {HILLS, hillHeight, rippleOffset, tones} from '../services/wave.js';
 const HILL_HEIGHT = 26;
 const GLOW_RADIUS = 16;
 const HANDLE_GAP = 6;
+const LINE_WIDTH = 3;
+// Of the fingerprint: its bars, and how many of them move with the sound.
+const BAR_HEIGHT = 34;
+const BAR_WIDTH = 3;
+const BAR_STEP = 5;
+const LIVE_BARS = 3;
 // The tone of each hill, from the back to the front: the deepest one is behind the others.
 const HILL_TONES = [2, 1, 0];
 
 /**
- * A seek bar in one of three styles. While playing, 'hills' in tones of one colour roll along the played
+ * A seek bar in one of four styles. While playing, 'hills' in tones of one colour roll along the played
  * part of the line like Samsung's, or the line itself is a 'wave' like Android's. A 'line' stays straight.
+ * A 'fingerprint' has a bar for every part of the song, as loud as it was when it was heard.
  */
 export const WavySlider = GObject.registerClass(
 class NotchbarWavySlider extends Slider {
@@ -28,6 +35,7 @@ class NotchbarWavySlider extends Slider {
         this._playing = false;
         this._tickId = 0;
         this._accent = null;
+        this._fingerprint = null;
         this.connect('destroy', () => this._stopWave());
     }
 
@@ -38,9 +46,20 @@ class NotchbarWavySlider extends Slider {
         this.queue_repaint();
     }
 
-    /** 'hills', 'wave' or 'line'. */
+    /** What the bars of the 'fingerprint' style show, null for no song. */
+    setFingerprint(fingerprint) {
+        this._fingerprint = fingerprint;
+        this.queue_repaint();
+    }
+
+    /** 'hills', 'wave', 'line' or 'fingerprint'. */
     setStyle(style) {
         this._style = style;
+        // Its bars have no handle, and take the full width.
+        if (style === 'fingerprint')
+            this.add_style_class_name('np-fingerprint');
+        else
+            this.remove_style_class_name('np-fingerprint');
         this.queue_repaint();
     }
 
@@ -101,7 +120,13 @@ class NotchbarWavySlider extends Slider {
         const span = track * Math.clamp(this._value / (this._maxValue || 1), 0, 1);
         const y = height - GLOW_RADIUS;
 
-        // From here on, the line starts at 0, 0 and runs to the right.
+        if (this._style === 'fingerprint') {
+            this._paintFingerprint(cr, {scale, width, height, pad, track, span, main, ink});
+            cr.$dispose();
+            return;
+        }
+
+        // From here on, the middle of the handle goes from 0, 0 to the right.
         cr.scale(scale, scale);
         if (this.get_text_direction() === Clutter.TextDirection.RTL) {
             cr.translate(width, 0);
@@ -109,23 +134,21 @@ class NotchbarWavySlider extends Slider {
         }
         cr.translate(pad, y);
         cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setLineWidth(3);
+        cr.setLineWidth(LINE_WIDTH);
+        // The handle stays inside the actor, but the line reaches its edges, to be flush with what is around it.
+        const start = LINE_WIDTH / 2 - pad;
+        const end = track - start;
 
         const hills = this._style === 'hills';
-        const rest = span + (radius ? radius + (hills ? HANDLE_GAP : 0) : 0);
-        if (rest < track) {
+        const rest = radius ? span + radius + (hills ? HANDLE_GAP : 0) : span > 0.5 ? span : start;
+        if (rest < end) {
             cr.setSourceRGBA(...ink, 0.3);
             cr.moveTo(rest, 0);
-            cr.lineTo(track, 0);
+            cr.lineTo(end, 0);
             cr.stroke();
         }
 
         if (span > 0.5 && hills) {
-            // The line comes out of nothing.
-            const fade = Math.min(40, span / 3);
-            const line = new Cairo.LinearGradient(0, 0, fade, 0);
-            line.addColorStopRGBA(0, ...main, 0);
-            line.addColorStopRGBA(1, ...main, 1);
             HILLS.forEach((hill, i) => {
                 if (this._amp === 0)
                     return;
@@ -137,15 +160,15 @@ class NotchbarWavySlider extends Slider {
                 cr.setSourceRGBA(...colours[HILL_TONES[i]], 0.85);
                 cr.fill();
             });
-            cr.setSource(line);
-            cr.moveTo(0, 0);
+            cr.setSourceRGB(...main);
+            cr.moveTo(start, 0);
             cr.lineTo(span, 0);
             cr.stroke();
         } else if (span > 0.5) {
             const wave = this._style === 'wave' ? this._amp : 0;
             cr.setSourceRGB(...main);
-            cr.moveTo(0, wave * rippleOffset(0, this._time));
-            for (let x = 1; wave && x < span; x++)
+            cr.moveTo(start, wave * rippleOffset(start, this._time));
+            for (let x = start + 1; wave && x < span; x++)
                 cr.lineTo(x, wave * rippleOffset(x, this._time));
             cr.lineTo(span, wave * rippleOffset(span, this._time));
             cr.stroke();
@@ -170,5 +193,36 @@ class NotchbarWavySlider extends Slider {
         }
 
         cr.$dispose();
+    }
+
+    _paintFingerprint(cr, {scale, width, height, pad, track, span, main, ink}) {
+        cr.scale(scale, scale);
+        if (this.get_text_direction() === Clutter.TextDirection.RTL) {
+            cr.translate(width, 0);
+            cr.scale(-1, 1);
+        }
+        cr.translate(pad, height / 2);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        const count = Math.max(1, Math.round(track / BAR_STEP));
+        const step = track / count;
+        cr.setLineWidth(BAR_WIDTH);
+        const heights = this._fingerprint?.heights(count) ?? [];
+        const current = Math.min(count - 1, Math.floor(span / step));
+        for (let i = 0; i < count; i++) {
+            const played = i < current || (i === current && span > 0);
+            let level = heights[i] ?? 0;
+            if (played && i > current - LIVE_BARS)
+                level *= 1 - this._amp * 0.5 * (1 - (this._fingerprint?.live ?? 1));
+            const half = Math.max(0, BAR_HEIGHT * level - BAR_WIDTH) / 2;
+            const x = (i + 0.5) * step;
+            if (played)
+                cr.setSourceRGB(...main);
+            else
+                cr.setSourceRGBA(...ink, 0.3);
+            // A round cap needs some length to be drawn.
+            cr.moveTo(x, -half - 0.01);
+            cr.lineTo(x, half + 0.01);
+            cr.stroke();
+        }
     }
 });

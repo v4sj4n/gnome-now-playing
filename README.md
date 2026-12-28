@@ -30,9 +30,9 @@ rounded controls and surfaces, and follows its light and dark styles. Other Shel
   “Good morning” before noon, “Good day” from noon to 6 PM and “Good evening” from 6 PM, in your local time.
 - **Weather.** See the temperature, city and conditions next to your greeting. Click to open GNOME Weather.
   If you haven't picked a city yet, click **Set up weather**. Turning off **Weather beside the clock**
-  leaves the dashboard weather visible.
+  leaves the dashboard weather visible. Click the one in the top bar to open GNOME Weather too.
 - **Playback and focus.** Control the current track, seek through it, or start and pause a focus timer.
-  The player appears when a track is available.
+  The player appears when a track is available. The cover fills its side, and a click on it opens the app that plays.
 - **Shortcuts.** Click the agent card or system meters to open the detailed view. Clipboard and Shelf show
   item counts so copied text and filenames stay private until you open them.
 
@@ -45,18 +45,29 @@ activity instead. Dropping files always opens Shelf.
 
 - Seek, skip, shuffle and repeat without leaving what you're doing. Hills roll along the seek bar while the music plays,
   in the accent colour of the theme or in shades of the cover. Pick one under **Player colors** in [Settings](#settings).
-  Under **Seek bar** you can switch the hills for a wavy line or a plain one.
+  Under **Seek bar** you can switch the hills for a wavy line, a plain one or a fingerprint: bars that record how
+  loud the song is as you hear it. Songs keep their fingerprint until you log out.
 - When a second app is playing, it shows up as a small button in the corner. Click it to switch.
 - Click the cover to jump to the app that plays it.
 - A title too long for the bar scrolls by, so you can read all of it.
 
 ### Utilities
 
-<img src="docs/preview-utilities.png" width="622" alt="The Utilities tab with a timer, the weather and the clipboard history">
+<img src="docs/preview-utilities.png" width="622" alt="The Utilities tab with a timer and the clipboard history">
 
 - A Pomodoro timer with quick presets, 25, 5 and 15 minutes by default.
-- The current weather for your GNOME Weather location, also beside the date in the top bar. Click it there to open GNOME Weather.
-- The last 20 texts and 10 images you copied, filtered by text, links or images. Click one to copy it again.
+- **Keep awake** stops the screen from blanking and the computer from suspending by itself, for 30 minutes, an hour or
+  until you turn it off. A yellow dot in the top bar shows that it is on.
+- **Notes** is one note that saves itself.
+- **Calculator** does sums, brackets, powers and percentages. Press Enter to copy the result.
+- **Units** converts length, weight, temperature, volume, area, speed, data and time. Pick the units, or type them, as in
+  `10 km to mi`. Gallons, pints and cups are the US ones.
+- **QR code** shows the last link you copied, or anything you type, to scan with your phone.
+
+### Clipboard
+
+The last 20 texts and 10 images you copied, filtered by text, links or images, with a search. Click one to copy it again.
+Pin what you use often: pinned entries stay on top, and clearing the clipboard leaves them. A link can be shown as a QR code.
 
 ### Shelf
 
@@ -76,8 +87,9 @@ app does not know about the shelf; it works anyway.
 
 <img src="docs/preview-monitor.png" width="622" alt="The Monitor tab with processor, memory, temperature, network and local IP">
 
-Home and Monitor share live processor, memory, storage and temperature readings. Monitor also shows network
-speed, local IP and fan controls where available. Stats polling stops when both views are closed.
+Home and Monitor share live processor, memory, storage and temperature readings. Monitor also shows the load of
+every core, with efficiency and performance cores apart, the load of Apple and AMD GPUs, the temperature of each
+component, network speed, local IP and fan controls where available. Stats polling stops when both views are closed.
 
 ### AI
 
@@ -163,6 +175,7 @@ connect. For others, set it by address:
 
 - **Clipboard:** copied texts and images are saved on your computer, in `~/.cache/notchbar`, and never sent anywhere.
   Entries that password managers mark as secret are skipped, and you can pause or clear the history.
+- **Notes:** saved as plain text on your computer, in `~/.local/share/notchbar/note.txt`. QR codes are made on your computer too.
 - **Shelf:** only the locations of the files are kept, in your session's runtime directory. Files leave your computer only
   when you share them with a device.
 - **Animated covers:** off by default. When on, the artist and album of the current track are sent to Apple.
@@ -195,11 +208,11 @@ Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 | Key | What it does |
 | --- | --- |
 | `monitor-views` | Per-connector choices of `notch` or `indicator`. Unlisted connectors use Automatic. |
-| `open-dashboard` | Open Home by default. Turn off to follow the top bar activity. |
+| `open-dashboard` | Open Home by default. Turn off to follow the top bar activity. Either way, the panel reopens on the last tab for a minute after it closes. |
 | `animated-covers` | Look up moving covers on Apple Music (off by default). |
 | `pill-priority` | Whether the top bar prioritizes AI agents (`ai`), waiting AI agents (`waiting`), or music (`music`). |
 | `player-colors` | Whether the seek bar and music bars use the accent color of the theme (`theme`) or shades of the cover (`cover`). |
-| `seek-bar-style` | What the seek bar looks like while music plays: rolling hills (`hills`), a wavy line (`wave`) or a plain line (`line`). |
+| `seek-bar-style` | What the seek bar looks like while music plays: rolling hills (`hills`), a wavy line (`wave`), a plain line (`line`) or bars that record the loudness of the song (`fingerprint`). |
 | `joycon-greeting` | Show an animation when a Switch 2 Joy-Con connects through joy2con (on by default). |
 | `device-greeting` | Show an animation when a Bluetooth device connects that you have pictures of (on by default). |
 | `device-colors` | The colors of Bluetooth devices, by address. Filled in by devices that tell. |
@@ -218,8 +231,8 @@ Preferences are stored under `org.gnome.shell.extensions.notchbar`.
 ## Around the notch
 
 On a MacBook running [Aurora Silicon](https://aurorasilicon.org), the song wraps around the notch: cover on the left,
-spectrum on the right. Hover over it and both move down into the panel as that opens, or turn
-off **Auto-expand on hover** to show the title under the bar instead. You can also move the system date and clock to the
+spectrum on the right. The cover fills the whole left end of the notch and follows its rounded corner. Hover over it and
+both move down into the panel as that opens, or turn off **Auto-expand on hover** to show the title under the bar instead. You can also move the system date and clock to the
 left side of the top bar (**Move the clock to the left**) and hide the workspace dots (**Hide Activities**).
 
 A simulated notch moves the clock to the left to keep the center clear.
@@ -231,7 +244,7 @@ Spotify, Firefox, Celluloid, and anything else that shows up in GNOME's own medi
 ## Install
 
 Notchbar needs GNOME 51. The moving covers use `ffmpeg`, and the spectrum uses PipeWire's command line tools
-(`pipewire-utils` on Fedora). Weather in Home and Utilities uses `libgweather` 4 (`GWeather-4.0` typelib,
+(`pipewire-utils` on Fedora). Weather in Home and the top bar uses `libgweather` 4 (`GWeather-4.0` typelib,
 `libgweather-4-devel` on Fedora); without it the extension still loads, but the weather stays unavailable.
 
 ```sh
@@ -253,7 +266,7 @@ Put on something good.
 <br>
 
 ```sh
-make install-user                             # into ~/.local
+make install-user                             # into ~/.local, with the device pictures in devices/ if you have any
 make install DESTDIR="$pkgdir" PREFIX=/usr    # into a package
 make check                                    # the tests, with gjs
 make zip                                      # package with zip or bsdtar

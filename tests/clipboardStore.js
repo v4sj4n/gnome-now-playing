@@ -7,6 +7,7 @@ import {
     cleanText,
     isDuplicateText,
     entryCategory,
+    matchesQuery,
     trimEntries,
     serializeEntries,
     parseEntries,
@@ -89,6 +90,21 @@ test('trimEntries preserves order within the limits', () => {
     const {kept, evicted} = trimEntries(entries, 20, 10);
     deepEqual(kept.map(entry => entry.id), ['t2', 't1', 't0']);
     equal(evicted.length, 0);
+});
+
+test('trimEntries keeps pinned entries, and does not count them', () => {
+    const entries = entriesOfType('text', 5);
+    entries[4].pinned = true;
+    const {kept, evicted} = trimEntries(entries, 2, 10);
+    deepEqual(kept.map(entry => entry.id), ['t4', 't3', 't0']);
+    deepEqual(evicted.map(entry => entry.id), ['t2', 't1']);
+});
+
+test('matchesQuery ignores case and finds no images', () => {
+    equal(matchesQuery({type: 'text', text: 'Hello World'}, 'world'), true);
+    equal(matchesQuery({type: 'text', text: 'Hello World'}, 'moon'), false);
+    equal(matchesQuery({type: 'image'}, 'world'), false);
+    equal(matchesQuery({type: 'image'}, ''), true);
 });
 
 test('hasSensitiveMime detects password-manager hints', () => {

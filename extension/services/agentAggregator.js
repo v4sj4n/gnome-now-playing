@@ -4,7 +4,7 @@ import Shell from 'gi://Shell';
 import Soup from 'gi://Soup?version=3.0';
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {isLoopbackUrl, normalizeSession, pruneExpired} from './agentSession.js';
+import {isLoopbackUrl, normalizeSession} from './agentSession.js';
 import {parseT3Rows, t3Query} from './t3code.js';
 
 // Re-exported for callers that used to import it from here.
@@ -56,10 +56,15 @@ export class AgentAggregator extends EventEmitter {
         this._dir = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_user_state_dir(), 'notchbar', 'agents',
         ]));
+        settings.connectObject(
+            'changed::ai-agent-http-endpoints', () => this._syncPolling(),
+            'changed::ai-t3code', () => this._syncPolling(),
+            this);
         this._start().catch(logError);
     }
 
     destroy() {
+        this._settings.disconnectObject(this);
         this._cancellable.cancel();
         for (const id of [this._reloadId, this._pollId, this._pruneId]) {
             if (id)
@@ -121,17 +126,35 @@ export class AgentAggregator extends EventEmitter {
             return;
         this._monitor = this._dir.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
         this._monitor.connect('changed', () => this._scheduleReload());
-        this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_INTERVAL_SECONDS, () => {
-            this._pollHttp().catch(logError);
-            this._pollT3().catch(logError);
-            return GLib.SOURCE_CONTINUE;
-        });
+        this._syncPolling();
+        // Sessions from files expire too, so this does not depend on polling.
         this._pruneId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, PRUNE_INTERVAL_SECONDS, () => {
             this._prune();
             this._emitIfChanged();
             return GLib.SOURCE_CONTINUE;
         });
         await Promise.all([this._loadFromDisk(), this._pollHttp(), this._pollT3()]);
+    }
+
+    get _needsPolling() {
+        return this._settings.get_strv('ai-agent-http-endpoints').length > 0 ||
+            (this._settings.get_boolean('ai-t3code') && !!this._sqlite);
+    }
+
+    /** Starts polling when a source needs it. It ends by itself, once what it had found is gone. */
+    _syncPolling() {
+        if (this._pollId || !this._needsPolling)
+            return;
+        this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_INTERVAL_SECONDS, () => {
+            const left = this._t3Polling || [...this._sessions.values()].some(({source}) => source !== 'file');
+            if (!left && !this._needsPolling) {
+                this._pollId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            this._pollHttp().catch(logError);
+            this._pollT3().catch(logError);
+            return GLib.SOURCE_CONTINUE;
+        });
     }
 
     _scheduleReload() {
@@ -188,6 +211,9 @@ export class AgentAggregator extends EventEmitter {
                     console.warn(`Notchbar: agent endpoint ${url} failed: ${error.message}`);
                 return;
             }
+            // It can have been removed from the settings before it answered.
+            if (!this._settings.get_strv('ai-agent-http-endpoints').includes(url))
+                return;
             for (const session of sessions) {
                 seen.add(session.id);
                 this._merge(session);
@@ -307,8 +333,13 @@ export class AgentAggregator extends EventEmitter {
 
     _prune() {
         const ttlMs = this._settings.get_uint('ai-completed-ttl-seconds') * 1000;
-        const kept = pruneExpired([...this._sessions.values()], Date.now(), ttlMs);
-        this._sessions = new Map(kept.map(session => [session.id, session]));
+        const now = Date.now();
+        for (const [id, session] of this._sessions) {
+            if ((session.state === 'done' || session.state === 'failed') &&
+                now - (session.completedAtMs ?? session.startedAtMs) > ttlMs) {
+                this._sessions.delete(id);
+            }
+        }
     }
 
     _emitIfChanged() {

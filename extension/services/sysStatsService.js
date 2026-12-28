@@ -3,12 +3,16 @@ import GLib from 'gi://GLib';
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import {
     parseCpuTimes,
+    parseCoreTimes,
+    efficiencyCores,
     cpuUsagePercent,
     parseMeminfo,
     parseNetDev,
     parseDefaultGateway,
     parseHwmonTemp,
     summarizeTemperatures,
+    clusterTemperatures,
+    parseAgxStats,
 } from './sysStatsParser.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
@@ -52,7 +56,9 @@ function localAddress(routes) {
  * /sys/class/hwmon. Home and Monitor share one poller across all displays.
  * The last visible consumer stops it when the panel hides. Emits
  * 'updated' with {cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, netUp, netDown, localIp,
- * tempCelsius, temps}; network rates are bytes per second, localIp is null when offline,
+ * tempCelsius, temps, cores, clusterTemps, gpu}; cores holds {id, percent, efficiency} for each core,
+ * clusterTemps {efficiency, performance} in degrees or null, gpu {percent, clockHz} or null when
+ * the driver does not tell its load; network rates are bytes per second, localIp is null when offline,
  * diskTotal is 0 when it is unknown and tempCelsius is null when no sensor read succeeded.
  */
 export class SysStatsService extends EventEmitter {
@@ -62,8 +68,15 @@ export class SysStatsService extends EventEmitter {
         this._cancellable = null;
         this._consumers = new Set();
         this._prevCpu = null;
+        this._prevCores = new Map();
+        // The efficiency cores, read once: they never change.
+        this._efficiency = null;
+        this._gpuFile = null;
+        this._prevGpu = null;
         this._prevNet = null;
         this._prevNetAt = 0;
+        // Cached sensor paths — discovered once, reused every poll.
+        this._sensorPaths = null;
     }
 
     get active() {
@@ -93,7 +106,10 @@ export class SysStatsService extends EventEmitter {
         this._cancellable?.cancel();
         this._cancellable = null;
         this._prevCpu = null;
+        this._prevCores = new Map();
+        this._prevGpu = null;
         this._prevNet = null;
+        this._sensorPaths = null;
     }
 
     destroy() {
@@ -108,24 +124,30 @@ export class SysStatsService extends EventEmitter {
         this._sampling = this._cancellable;
         const cancellable = this._cancellable;
         try {
-            const [stat, meminfo, netdev, routes, tempSummary, storage] = await Promise.all([
+            const [stat, meminfo, netdev, routes, tempSummary, storage, gpu] = await Promise.all([
                 readText('/proc/stat', cancellable).catch(() => ''),
                 readText('/proc/meminfo', cancellable).catch(() => ''),
                 readText('/proc/net/dev', cancellable).catch(() => ''),
                 readText('/proc/net/route', cancellable).catch(() => ''),
-                this._readTemperatures(cancellable).catch(() => ({tempCelsius: null, temps: {}})),
+                this._readTemperatures(cancellable).catch(() => ({...summarizeTemperatures([]), clusterTemps: clusterTemperatures([])})),
                 this._readStorage(cancellable).catch(() => ({diskUsed: 0, diskTotal: 0})),
+                this._readGpu(cancellable).catch(() => null),
             ]);
+            const coreTimes = parseCoreTimes(stat);
+            this._efficiency ??= await this._readEfficiencyCores([...coreTimes.keys()], cancellable);
             if (cancellable.is_cancelled())
                 return;
             this.emit('updated', {
                 cpuPercent: this._cpuPercent(stat),
+                cores: this._corePercents(coreTimes),
                 ...parseMeminfo(meminfo),
                 ...storage,
                 ...this._network(netdev),
                 localIp: localAddress(routes),
                 tempCelsius: tempSummary.tempCelsius,
                 temps: tempSummary.temps,
+                clusterTemps: tempSummary.clusterTemps,
+                gpu,
             });
         } finally {
             if (this._sampling === cancellable)
@@ -141,6 +163,29 @@ export class SysStatsService extends EventEmitter {
         const previous = this._prevCpu;
         this._prevCpu = times;
         return cpuUsagePercent(previous, times);
+    }
+
+    _corePercents(times) {
+        const previous = this._prevCores;
+        this._prevCores = times;
+        return [...times].map(([id, current]) => ({
+            id,
+            percent: cpuUsagePercent(previous.get(id), current),
+            efficiency: this._efficiency?.has(id) ?? false,
+        }));
+    }
+
+    /** Null, to ask again, when it was cancelled. */
+    async _readEfficiencyCores(ids, cancellable) {
+        const speeds = await Promise.all(ids.map(async id => {
+            const dir = `/sys/devices/system/cpu/cpu${id}`;
+            // Arm rates its cores itself; elsewhere the clock speed tells them apart.
+            const text = await readText(`${dir}/cpu_capacity`, cancellable)
+                .catch(() => readText(`${dir}/cpufreq/cpuinfo_max_freq`, cancellable))
+                .catch(() => '');
+            return [id, Number(text) || 0];
+        }));
+        return cancellable.is_cancelled() || !ids.length ? null : efficiencyCores(new Map(speeds));
     }
 
     /** Bytes per second since the previous sample, summed over every interface but lo. */
@@ -159,6 +204,44 @@ export class SysStatsService extends EventEmitter {
         };
     }
 
+    /** The load of the first GPU whose driver tells it: Apple's and AMD's do. */
+    async _readGpu(cancellable) {
+        this._gpuFile ??= await this._findGpu(cancellable);
+        if (!this._gpuFile)
+            return null;
+        const {dir, name} = this._gpuFile;
+        if (name === 'gpu_busy_percent') {
+            // Asking a GPU that sleeps would wake it.
+            const power = await readText(`${dir}/power/runtime_status`, cancellable).catch(() => '');
+            const percent = power.trim() === 'suspended'
+                ? 0 : Number(await readText(`${dir}/${name}`, cancellable));
+            return Number.isFinite(percent) ? {percent, clockHz: null} : null;
+        }
+        const {busyNs, clockHz} = parseAgxStats(await readText(`${dir}/${name}`, cancellable));
+        if (busyNs === null)
+            return null;
+        const now = GLib.get_monotonic_time();
+        const previous = this._prevGpu;
+        this._prevGpu = {busyNs, now};
+        const percent = previous && now > previous.now
+            ? (busyNs - previous.busyNs) / ((now - previous.now) * 1000) * 100 : 0;
+        return {percent: Math.min(100, Math.max(0, percent)), clockHz};
+    }
+
+    async _findGpu(cancellable) {
+        const drm = Gio.File.new_for_path('/sys/class/drm');
+        for (const card of (await this._listNames(drm, cancellable)).sort()) {
+            if (!/^card\d+$/.test(card))
+                continue;
+            const device = drm.get_child(card).get_child('device');
+            const names = await this._listNames(device, cancellable);
+            const name = ['agx_stats', 'gpu_busy_percent'].find(file => names.includes(file));
+            if (name)
+                return {dir: device.get_path(), name};
+        }
+        return null;
+    }
+
     /** Of the file system with the home directory, which is what fills up. */
     async _readStorage(cancellable) {
         const info = await Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info_async(
@@ -170,42 +253,59 @@ export class SysStatsService extends EventEmitter {
 
     /** Overall hottest temp*_input and per-component breakdown across hwmon devices. */
     async _readTemperatures(cancellable) {
-        const root = Gio.File.new_for_path('/sys/class/hwmon');
-        const readings = [];
-        for (const name of await this._listNames(root, cancellable)) {
-            if (name.startsWith('hwmon'))
-                readings.push(...await this._hwmonTemps(root.get_child(name), cancellable));
+        // Discover sensor paths once, then just read them on subsequent polls.
+        let sensors = this._sensorPaths;
+        if (!sensors) {
+            sensors = await this._discoverSensors(cancellable);
+            // A cancelled search is incomplete, and must not be what the next start finds.
+            if (!cancellable.is_cancelled())
+                this._sensorPaths = sensors;
         }
-        return summarizeTemperatures(readings);
-    }
-
-    async _hwmonTemps(dir, cancellable) {
-        const names = await this._listNames(dir, cancellable);
-        const nameSet = new Set(names);
-        const hwmonName = nameSet.has('name')
-            ? await readText(dir.get_child('name').get_path(), cancellable).catch(() => '')
-            : '';
         const readings = [];
-        for (const name of names) {
-            const match = /^(temp\d+)_input$/.exec(name);
-            if (!match)
-                continue;
+        for (const sensor of sensors) {
             try {
-                const labelFile = `${match[1]}_label`;
                 const [text, label] = await Promise.all([
-                    readText(dir.get_child(name).get_path(), cancellable),
-                    nameSet.has(labelFile)
-                        ? readText(dir.get_child(labelFile).get_path(), cancellable).catch(() => '')
+                    readText(sensor.inputPath, cancellable),
+                    sensor.labelPath
+                        ? readText(sensor.labelPath, cancellable).catch(() => '')
                         : Promise.resolve(''),
                 ]);
                 const celsius = parseHwmonTemp(text);
                 if (celsius !== null)
-                    readings.push({hwmonName, label, celsius});
+                    readings.push({hwmonName: sensor.hwmonName, label, celsius});
             } catch {
                 // A sensor that cannot be read is simply skipped.
             }
         }
-        return readings;
+        return {...summarizeTemperatures(readings), clusterTemps: clusterTemperatures(readings)};
+    }
+
+    /** One-time discovery of all hwmon temperature sensor file paths. */
+    async _discoverSensors(cancellable) {
+        const root = Gio.File.new_for_path('/sys/class/hwmon');
+        const sensors = [];
+        for (const name of await this._listNames(root, cancellable)) {
+            if (!name.startsWith('hwmon'))
+                continue;
+            const dir = root.get_child(name);
+            const names = await this._listNames(dir, cancellable);
+            const nameSet = new Set(names);
+            const hwmonName = nameSet.has('name')
+                ? await readText(dir.get_child('name').get_path(), cancellable).catch(() => '')
+                : '';
+            for (const entry of names) {
+                const match = /^(temp\d+)_input$/.exec(entry);
+                if (!match)
+                    continue;
+                const labelFile = `${match[1]}_label`;
+                sensors.push({
+                    hwmonName,
+                    inputPath: dir.get_child(entry).get_path(),
+                    labelPath: nameSet.has(labelFile) ? dir.get_child(labelFile).get_path() : null,
+                });
+            }
+        }
+        return sensors;
     }
 
     async _listNames(dir, cancellable) {

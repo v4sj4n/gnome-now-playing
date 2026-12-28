@@ -10,6 +10,7 @@ import {pickFiles} from '../services/filePicker.js';
 import {countLabel, transferStatus} from '../services/shelfRules.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
+const END = Clutter.ActorAlign.END;
 const FILL = Clutter.ActorAlign.FILL;
 const START = Clutter.ActorAlign.START;
 const VERTICAL = Clutter.Orientation.VERTICAL;
@@ -41,10 +42,12 @@ export class ShelfView {
         this._sharing = false;
         this._problem = '';
         this._cancellable = new Gio.Cancellable();
+        this._pickers = 0;
 
         this.actor = new St.BoxLayout({orientation: VERTICAL, y_expand: true, style_class: 'np-shelf-view'});
 
         this._empty = placeholder('folder-download-symbolic', 'Drag files onto the top bar button');
+        this._empty.y_align = END;
         this.actor.add_child(this._empty);
 
         this._scroll = new St.ScrollView({
@@ -113,9 +116,23 @@ export class ShelfView {
         return this._selected.size ? uris.filter(uri => this._selected.has(uri)) : uris;
     }
 
+    /** Whether a file chooser is open, which destroying the view would close. */
+    get busy() {
+        return this._pickers > 0;
+    }
+
+    async _pick(title, options) {
+        this._pickers++;
+        try {
+            return await pickFiles(title, options, this._cancellable);
+        } finally {
+            this._pickers--;
+        }
+    }
+
     async _add() {
         this._panel.closeMenu();
-        const uris = await pickFiles('Add files to the shelf', {}, this._cancellable);
+        const uris = await this._pick('Add files to the shelf', {});
         if (uris.length)
             await this._shelf.add(uris);
     }
@@ -123,7 +140,7 @@ export class ShelfView {
     async _moveTo() {
         const uris = this._targets();
         this._panel.closeMenu();
-        const [folder] = await pickFiles(`Move ${countLabel(uris.length)} to`, {folder: true}, this._cancellable);
+        const [folder] = await this._pick(`Move ${countLabel(uris.length)} to`, {folder: true});
         if (!folder)
             return;
         const target = Gio.File.new_for_uri(folder);
@@ -174,7 +191,13 @@ export class ShelfView {
         // An empty shelf is one group in the middle of the tab, with its button below the text.
         this._count.visible = !empty;
         this._actions.x_align = empty ? CENTER : FILL;
-        this.actor.y_align = empty ? CENTER : FILL;
+        // The placeholder and the button share the spare height, above the one and below the other.
+        this._actions.y_expand = empty;
+        this._actions.y_align = empty ? START : FILL;
+        if (empty)
+            this.actor.add_style_class_name('np-shelf-empty');
+        else
+            this.actor.remove_style_class_name('np-shelf-empty');
         for (const action of [this._copy, this._move, this._clear])
             action.visible = !empty;
         if (empty && this._sharing)

@@ -3,17 +3,17 @@ import St from 'gi://St';
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {clickable} from './ui/controls.js';
 import {DashboardView} from './tabs/dashboardView.js';
 import {openingTab} from './services/pillPriority.js';
 import {AiHubView} from './tabs/aiHubView.js';
+import {ClipboardView} from './tabs/clipboardView.js';
 import {MediaView} from './tabs/mediaView.js';
 import {MonitorView} from './tabs/monitorView.js';
 import {ShelfView} from './tabs/shelfView.js';
 import {UtilitiesView} from './tabs/utilitiesView.js';
+import {TabBar} from './ui/tabBar.js';
 import {vemeStyle} from './ui/playerColors.js';
 
-const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 
 // Each view owns its actor and receives start/stop while mapped, then destroy on teardown.
@@ -22,27 +22,23 @@ const TABS = [
     {name: 'media', label: 'Media', icon: 'folder-music-symbolic', View: MediaView},
     {name: 'utilities', label: 'Utilities', icon: 'applications-utilities-symbolic', View: UtilitiesView},
     {name: 'shelf', label: 'Shelf', icon: 'folder-download-symbolic', View: ShelfView},
+    {name: 'clipboard', label: 'Clipboard', icon: 'edit-paste-symbolic', View: ClipboardView},
     {name: 'monitor', label: 'Monitor', icon: 'power-profile-performance-symbolic', View: MonitorView},
     {name: 'ai', label: 'AI', icon: 'starred-symbolic', View: AiHubView},
 ];
-
-function tabContent({icon, label}) {
-    const box = new St.BoxLayout({style_class: 'np-tab-box', x_align: CENTER});
-    box.add_child(new St.Icon({icon_name: icon, y_align: CENTER}));
-    box.add_child(new St.Label({text: label, y_align: CENTER}));
-    return box;
-}
 
 /** The popup, drawn by the shell theme. The individual views own their controls and timers. */
 export class Panel extends EventEmitter {
     constructor(menu, players, artwork, services) {
         super();
         this._menu = menu;
+        this._players = players;
         this._artwork = artwork;
+        this._services = services;
         this._activeTab = 'home';
+        this._closedAt = -Infinity;
         this._runningView = null;
         this._views = new Map();
-        this._tabButtons = new Map();
         this._surfaceHidden = false;
         this._destroyed = false;
 
@@ -64,9 +60,8 @@ export class Panel extends EventEmitter {
         this._contentActor = box;
         menu.box.add_child(box);
 
-        const tabBar = new St.BoxLayout({style_class: 'np-tabbar', x_expand: true});
-        tabBar.layout_manager.homogeneous = true;
-        box.add_child(tabBar);
+        this._tabBar = new TabBar(TABS, this._activeTab, name => this.setTab(name));
+        box.add_child(this._tabBar.actor);
 
         this._content = new St.BoxLayout({
             orientation: VERTICAL,
@@ -75,38 +70,28 @@ export class Panel extends EventEmitter {
         });
         box.add_child(this._content);
 
-        const context = {players, artwork, panel: this, ...services};
-        for (const tab of TABS) {
-            const button = new St.Button({
-                style_class: 'button flat np-tab',
-                x_expand: true,
-                accessible_name: tab.label,
-                can_focus: true,
-                track_hover: true,
-                toggle_mode: true,
-                child: tabContent(tab),
-            });
-            clickable(button);
-            button.connect('clicked', () => this.setTab(tab.name));
-            tabBar.add_child(button);
-            this._tabButtons.set(tab.name, button);
-
-            const view = new tab.View(context);
-            const {actor} = view;
-            actor.visible = tab.name === this._activeTab;
-            this._content.add_child(actor);
-            this._views.set(tab.name, view);
-        }
-        this._updateTabButtons();
+        // For isTyping: a text that only has the focus does not keep the panel open.
+        // Only reactive actors get the keys, and the content is not one.
+        menu.actor.connect('captured-event', (_actor, event) => {
+            if (event.type() === Clutter.EventType.KEY_PRESS && this._textFocused)
+                this._typed = true;
+            return Clutter.EVENT_PROPAGATE;
+        });
+        // Create the initial view lazily so the panel opens fast.
+        this._ensureView(this._activeTab);
 
         this._openChangedId = menu.connect('open-state-changed', (_menu, open) => {
+            this._typed = false;
             if (open) {
                 this._syncBackground();
-                const next = openingTab(services.getPriority(), services.settings.get_boolean('open-dashboard'));
+                const next = openingTab(services.getPriority(),
+                    services.settings.get_boolean('open-dashboard'), Date.now() - this._closedAt);
                 if (next && next !== this._activeTab) {
                     this.setTab(next);
                     return;
                 }
+            } else {
+                this._closedAt = Date.now();
             }
             this._syncActiveViews();
         });
@@ -115,6 +100,21 @@ export class Panel extends EventEmitter {
 
         // Views must not poll or animate while the popup is closed.
         this._syncActiveViews();
+    }
+
+    _ensureView(name) {
+        let view = this._views.get(name);
+        if (view)
+            return view;
+        const tab = TABS.find(t => t.name === name);
+        if (!tab)
+            return null;
+        const context = {players: this._players, artwork: this._artwork, panel: this, ...this._services};
+        view = new tab.View(context);
+        view.actor.visible = name === this._activeTab;
+        this._content.add_child(view.actor);
+        this._views.set(name, view);
+        return view;
     }
 
     get activeTab() {
@@ -151,10 +151,10 @@ export class Panel extends EventEmitter {
     /** Where the two wings of the notch belong in here: [left, right]. */
     landings(tab) {
         const view = this._activeView;
-        const targets = view.landings?.(tab);
+        const targets = view?.landings?.(tab);
         if (targets)
             return targets;
-        const [icon, label] = this._tabButtons.get(tab).child.get_children();
+        const [icon, label] = this._tabBar.parts(tab);
         return [{to: icon}, {to: label}];
     }
 
@@ -166,8 +166,18 @@ export class Panel extends EventEmitter {
         return !!this._views.get(this._activeTab)?.isDragging;
     }
 
+    get _textFocused() {
+        const focus = global.stage.key_focus;
+        return focus instanceof Clutter.Text && this._contentActor.contains(focus);
+    }
+
+    /** Whether something is being typed, which closing the panel would interrupt. */
+    get isTyping() {
+        return this._typed && this._textFocused;
+    }
+
     get _activeView() {
-        return this._views.get(this._activeTab);
+        return this._views.get(this._activeTab) ?? null;
     }
 
     setTab(name) {
@@ -176,8 +186,7 @@ export class Panel extends EventEmitter {
         if (!tab || this._destroyed)
             return;
         if (next === this._activeTab) {
-            // A toggle button clears itself when clicked; the active tab stays selected.
-            this._updateTabButtons();
+            this._tabBar.select(next, false);
             return;
         }
 
@@ -190,20 +199,18 @@ export class Panel extends EventEmitter {
         oldActor?.hide();
 
         this._activeTab = next;
-        const view = this._views.get(next);
+        const view = this._ensureView(next);
+        if (!view)
+            return;
         const {actor} = view;
         actor.show();
-        this._updateTabButtons();
+        // While the popup pours out, it already moves.
+        this._tabBar.select(next, this._menu.isOpen && !this._surfaceHidden);
 
         if (focusWasInside)
-            this._tabButtons.get(next)?.grab_key_focus();
+            this._tabBar.grabFocus(next);
         this._syncActiveViews();
         this.emit('tab-changed', next, previous);
-    }
-
-    _updateTabButtons() {
-        for (const [name, button] of this._tabButtons)
-            button.checked = name === this._activeTab;
     }
 
     // Outside of uiGroup, where Blur My Shell sets its class, the probe has what the theme gives.
@@ -239,8 +246,18 @@ export class Panel extends EventEmitter {
             this._runningView = next;
             next?.start?.();
         }
-        if (!active)
+        if (!active) {
+            // Free memory: destroy inactive views while the panel is closed.
+            // They are recreated lazily on next visit via _ensureView(). A busy one still waits
+            // for an answer, such as from a file chooser, and goes the next time.
+            for (const [name, view] of this._views) {
+                if (name !== this._activeTab && !view.busy) {
+                    view.destroy?.();
+                    this._views.delete(name);
+                }
+            }
             return;
+        }
         this.sync();
         this.syncSources();
         this._activeView?.updateCover?.(this._artwork);
@@ -255,7 +272,7 @@ export class Panel extends EventEmitter {
         const focus = global.stage.key_focus;
         update();
         if (focus && !global.stage.key_focus)
-            this._tabButtons.get(this._activeTab)?.grab_key_focus();
+            this._tabBar.grabFocus(this._activeTab);
     }
 
     sync() {
@@ -286,10 +303,11 @@ export class Panel extends EventEmitter {
         this._themeProbe.destroy();
         this._runningView?.stop?.();
         this._runningView = null;
-        for (const view of this._views.values())
-            view.destroy?.();
+        for (const view of this._views.values()) {
+            if (view)
+                view.destroy?.();
+        }
         this._views.clear();
-        this._tabButtons.clear();
         this.disconnectAll();
     }
 }

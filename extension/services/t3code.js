@@ -58,10 +58,16 @@ export function parseProvider(json) {
     };
 }
 
-/** Tokens, cost and sessions of one provider: of `today` (YYYY-MM-DD) and of the whole summary. */
+const USAGE_DAYS = 30;
+
+/**
+ * Tokens, cost and sessions of one provider: of `today` (YYYY-MM-DD) and of the whole summary.
+ * `days` has the tokens of each of the last 30 days, today last.
+ */
 export function sumUsage(json, usageName, today) {
     const total = () => ({tokens: 0, cost: 0, sessions: 0});
-    const usage = {today: total(), month: total()};
+    const usage = {today: total(), month: total(), days: new Array(USAGE_DAYS).fill(0)};
+    const todayMs = Date.parse(today);
     // Entries are ranges that overlap; the longest one holds the others.
     const [summary] = (JSON.parse(json).entries ?? []).map(entry => entry.summary)
         .filter(Boolean).sort((a, b) => (a.sinceDay < b.sinceDay ? -1 : 1));
@@ -70,8 +76,12 @@ export function sumUsage(json, usageName, today) {
             continue;
         const {uncachedInputTokens = 0, cachedInputTokens = 0, cacheCreationTokens = 0, outputTokens = 0} =
             bucket.totals ?? {};
+        const tokens = uncachedInputTokens + cachedInputTokens + cacheCreationTokens + outputTokens;
+        const index = USAGE_DAYS - 1 - Math.round((todayMs - Date.parse(bucket.day)) / 86_400_000);
+        if (index >= 0 && index < USAGE_DAYS)
+            usage.days[index] += tokens;
         for (const sum of bucket.day === today ? [usage.today, usage.month] : [usage.month]) {
-            sum.tokens += uncachedInputTokens + cachedInputTokens + cacheCreationTokens + outputTokens;
+            sum.tokens += tokens;
             sum.cost += bucket.costUsd ?? 0;
             sum.sessions += bucket.sessions ?? 0;
         }

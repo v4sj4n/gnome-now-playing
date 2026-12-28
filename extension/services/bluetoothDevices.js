@@ -17,6 +17,9 @@ const REPEAT_US = 8_000_000;
 // A device that is seen for the first time has this long to tell its colour.
 const COLOR_TIMEOUT_MS = 3000;
 const MAX_FILES = 200;
+// Prune seen-device entries older than this to keep the maps bounded.
+const STALE_US = 24 * 60 * 60 * 1e6;
+const PRUNE_THRESHOLD = 50;
 
 /**
  * Tells when a Bluetooth device connects or disconnects whose looks are in
@@ -56,6 +59,15 @@ export class BluetoothDevices extends EventEmitter {
     async _onChanged(path, connected) {
         const seen = connected ? this._greeted : this._departed;
         const now = GLib.get_monotonic_time();
+
+        // Prune stale entries when the map grows large.
+        if (seen.size > PRUNE_THRESHOLD) {
+            for (const [p, timestamp] of seen) {
+                if (now - timestamp > STALE_US)
+                    seen.delete(p);
+            }
+        }
+
         if (now - (seen.get(path) ?? -Infinity) < REPEAT_US)
             return;
         seen.set(path, now);

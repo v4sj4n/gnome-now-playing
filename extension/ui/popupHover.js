@@ -6,7 +6,7 @@ const HOVER_CHECK_INTERVAL_MS = 100;
 const HOVER_CLOSE_DELAY_US = 260_000;
 const CLICK_GUARD_US = 500_000;
 
-/** One hover controller per button. Keep the menu open across the gap and during slider drags. */
+/** One hover controller per button. Keep the menu open across the gap, during slider drags and while typing. */
 export class PopupHover {
     constructor(button, panel, settings) {
         this.button = button;
@@ -103,7 +103,7 @@ export class PopupHover {
                 return GLib.SOURCE_REMOVE;
             }
             const now = GLib.get_monotonic_time();
-            if (this._pointerInside() || this.panel?.isDragging) {
+            if (this._pointerInside() || this.panel?.isDragging || this.panel?.isTyping) {
                 this._lastInsideTime = now;
                 return GLib.SOURCE_CONTINUE;
             }

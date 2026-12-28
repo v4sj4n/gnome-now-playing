@@ -19,7 +19,7 @@ equal(Object.hasOwn(reset, 'eDP-1'), false, 'automatic clears only the selected 
 equal(displayMode(reset, 'DP-3'), 'indicator', 'reset preserves disconnected monitors');
 
 for (const [priority, tab] of [
-    ['ai-working', 'ai'], ['ai-waiting', 'ai'], ['media', 'media'], ['pomodoro', 'utilities'], ['idle', null],
+    ['ai-working', 'ai'], ['ai-waiting', 'ai'], ['media', 'media'], ['pomodoro', 'utilities'], ['idle', 'home'],
 ]) {
     equal(openingTab(priority, true), 'home', `dashboard opens for ${priority}`);
     equal(openingTab(priority, false), tab, `follow mode handles ${priority}`);

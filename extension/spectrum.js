@@ -56,12 +56,16 @@ function fft(re, im) {
     }
 }
 
-/** The loudest bin of each band, 0..1, tilted 3 dB an octave because music falls off that much. */
-export function bandsOf(samples) {
-    const re = samples.map((value, i) => value * hann[i]);
-    const im = new Float64Array(WINDOW);
+/**
+ * The loudest bin of each band, 0..1, tilted 3 dB an octave because music falls off that much.
+ * Uses caller-provided buffers to avoid per-call allocations in the hot capture loop.
+ */
+export function bandsOf(samples, re, im, bands) {
+    for (let i = 0; i < WINDOW; i++)
+        re[i] = samples[i] * hann[i];
+    im.fill(0);
     fft(re, im);
-    const bands = new Float64Array(BANDS);
+    bands.fill(0);
     for (let band = 0; band < BANDS; band++) {
         const from = LOWEST * (HIGHEST / LOWEST) ** (band / BANDS);
         const to = LOWEST * (HIGHEST / LOWEST) ** ((band + 1) / BANDS);
@@ -99,6 +103,14 @@ export class Spectrum {
         this.levels = new Float64Array(BANDS);
         this._target = new Float64Array(BANDS);
         this._player = null;
+        /** Called with the player, how loud it is and for how many seconds it was so. */
+        this.onLoudness = null;
+        // Pre-allocated FFT buffers — reused every capture iteration.
+        this._fftRe = new Float64Array(WINDOW);
+        this._fftIm = new Float64Array(WINDOW);
+        this._fftBands = new Float64Array(BANDS);
+        // Staging buffer for odd-byte carry — avoids Uint8Array.of(odd, ...chunk) spread.
+        this._staging = new Uint8Array(4096 + 1);
     }
 
     destroy() {
@@ -141,7 +153,7 @@ export class Spectrum {
             cancellable.set_error_if_cancelled();
             found = !!stream;
             if (stream || misses >= MAX_MISSES)
-                await this._capture(stream, cancellable);
+                await this._capture(player, stream, cancellable);
         } catch (error) {
             if (!cancellable.is_cancelled())
                 console.warn(`Notchbar: ${error.message}`);
@@ -161,7 +173,7 @@ export class Spectrum {
     }
 
     /** Reads a stream until it ends, the default sink when it is null. */
-    async _capture(stream, cancellable) {
+    async _capture(player, stream, cancellable) {
         // Without dont-fallback a lost stream would leave this on the microphone, and as an ordinary
         // input stream it would light the shell's microphone indicator.
         const props = {
@@ -177,22 +189,37 @@ export class Spectrum {
         this._process = process;
         const stdout = process.get_stdout_pipe();
         const samples = new Float64Array(WINDOW);
+        const staging = this._staging;
         let gain = 0;
-        let odd = null;
+        let odd = false;
         for (;;) {
             const bytes = await stdout.read_bytes_async(4096, GLib.PRIORITY_DEFAULT, cancellable);
-            if (bytes.get_size() === 0)
+            const size = bytes.get_size();
+            if (size === 0)
                 return;
-            let chunk = bytes.toArray();
-            if (odd !== null)
-                chunk = Uint8Array.of(odd, ...chunk);
-            odd = chunk.length % 2 ? chunk[chunk.length - 1] : null;
-            const count = Math.min(chunk.length >> 1, WINDOW);
-            const view = new DataView(chunk.buffer, chunk.byteOffset + ((chunk.length >> 1) - count) * 2, count * 2);
+            const raw = bytes.toArray();
+            // Copy into staging buffer, prepending the carried odd byte if present.
+            const offset = odd ? 1 : 0;
+            if (odd)
+                staging[0] = staging[4096]; // The carried byte was saved at the end.
+            staging.set(raw, offset);
+            const total = offset + size;
+            odd = total % 2 === 1;
+            if (odd)
+                staging[4096] = staging[total - 1]; // Save carry for next iteration.
+            const usable = total - (odd ? 1 : 0);
+            const count = Math.min(usable >> 1, WINDOW);
+            const view = new DataView(staging.buffer, (usable >> 1) - count << 1, count * 2);
             samples.copyWithin(0, count);
-            for (let i = 0; i < count; i++)
-                samples[WINDOW - count + i] = view.getInt16(i * 2, true) / 32768;
-            const bands = bandsOf(samples);
+            let power = 0;
+            for (let i = 0; i < count; i++) {
+                const sample = view.getInt16(i * 2, true) / 32768;
+                samples[WINDOW - count + i] = sample;
+                power += sample * sample;
+            }
+            if (count)
+                this.onLoudness?.(player, Math.sqrt(power / count), count / RATE);
+            const bands = bandsOf(samples, this._fftRe, this._fftIm, this._fftBands);
             const peak = Math.max(...bands);
             const seconds = count / RATE;
             if (!gain)
@@ -202,9 +229,8 @@ export class Spectrum {
             else
                 gain = Math.max(peak, gain * 10 ** (-seconds / RELEASE));
             gain = Math.max(gain, GAIN_FLOOR);
-            bands.forEach((level, i) => {
-                this._target[i] = heightOf(level, gain);
-            });
+            for (let i = 0; i < BANDS; i++)
+                this._target[i] = heightOf(bands[i], gain);
         }
     }
 }

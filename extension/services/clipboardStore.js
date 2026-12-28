@@ -81,7 +81,7 @@ export class ClipboardStore extends EventEmitter {
         this._settings.set_boolean('clipboard-paused', false);
     }
 
-    /** Newest first; each entry is {id, type, mimetype, text?, width?, height?, createdAtMs}. */
+    /** Newest first; each entry is {id, type, mimetype, text?, width?, height?, createdAtMs, pinned?}. */
     getEntries() {
         return [...this._entries];
     }
@@ -92,10 +92,21 @@ export class ClipboardStore extends EventEmitter {
         return new Gio.FileIcon({file: this._dir.get_child(id + suffix)});
     }
 
-    /** Forgets every entry and wipes the files from disk. */
+    /** Pinned entries stay, whatever else is copied or cleared. */
+    togglePin(id) {
+        const entry = this._entries.find(e => e.id === id);
+        if (!entry)
+            return;
+        entry.pinned = !entry.pinned;
+        this._trim();
+        this.emit('changed');
+        this._saveIndex().catch(logError);
+    }
+
+    /** Forgets every entry that is not pinned and wipes the files from disk. */
     async clear() {
-        const entries = this._entries;
-        this._entries = [];
+        const entries = this._entries.filter(entry => !entry.pinned);
+        this._entries = this._entries.filter(entry => entry.pinned);
         this.emit('changed');
         await this._saveIndex().catch(logError);
         await Promise.all(entries.map(entry => this._deleteEntryFiles(entry)));
@@ -162,13 +173,16 @@ export class ClipboardStore extends EventEmitter {
         if (isDuplicateText(this._entries, text))
             return;
         // Text that was copied before moves to the top instead of being listed twice.
-        this._entries = this._entries.filter(entry => entry.type !== 'text' || entry.text !== text);
+        const same = entry => entry.type === 'text' && entry.text === text;
+        const pinned = this._entries.some(entry => same(entry) && entry.pinned);
+        this._entries = this._entries.filter(entry => !same(entry));
         this._push({
             id: GLib.uuid_string_random(),
             type: 'text',
             mimetype: 'text/plain',
             text,
             createdAtMs: Date.now(),
+            pinned,
         });
     }
 

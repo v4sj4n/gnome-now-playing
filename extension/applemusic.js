@@ -12,6 +12,7 @@ Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const MAX_WIDTH = 768;
+const MAX_MISSES = 500;
 const SITE = 'https://music.apple.com';
 
 export function cacheKey(artist, album) {
@@ -119,6 +120,10 @@ export class AppleMusic {
             return null;
         const url = await this._find({artist, album, known}, cancellable);
         if (!url) {
+            if (this._misses.size >= MAX_MISSES) {
+                const oldest = this._misses.values().next().value;
+                this._misses.delete(oldest);
+            }
             this._misses.add(miss);
             return null;
         }

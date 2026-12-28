@@ -1,6 +1,10 @@
 import System from 'system';
 import {
     parseCpuTimes,
+    parseCoreTimes,
+    efficiencyCores,
+    clusterTemperatures,
+    parseAgxStats,
     cpuUsagePercent,
     parseMeminfo,
     parseNetDev,
@@ -104,6 +108,32 @@ test('cpuUsagePercent is 0 on the first sample or when no time passed', () => {
     approxEqual(cpuUsagePercent(null, sample), 0);
     approxEqual(cpuUsagePercent(sample, sample), 0);
     approxEqual(cpuUsagePercent(sample, null), 0);
+});
+
+test('parseCoreTimes parses every cpuN line and not the aggregate', () => {
+    deepEqual([...parseCoreTimes(STAT_A)], [[0, {idle: 9069, total: 11982}], [1, {idle: 9070, total: 11985}]]);
+    equal(parseCoreTimes('').size, 0);
+});
+
+test('efficiencyCores finds the slow cores, and none among equal ones', () => {
+    deepEqual([...efficiencyCores(new Map([[0, 1024], [1, 383], [2, 383]]))], [1, 2]);
+    equal(efficiencyCores(new Map([[0, 5750], [1, 5250]])).size, 0);
+    equal(efficiencyCores(new Map([[0, 0], [1, 0]])).size, 0);
+    equal(efficiencyCores(new Map()).size, 0);
+});
+
+test('clusterTemperatures takes the hottest sensor of each cluster', () => {
+    deepEqual(clusterTemperatures([
+        {label: 'E-cluster Te04', celsius: 39}, {label: 'E-cluster Te05', celsius: 45},
+        {label: 'P-cluster Tp00', celsius: 61}, {label: 'SMC TVMR', celsius: 87},
+    ]), {efficiency: 45, performance: 61});
+    deepEqual(clusterTemperatures([]), {efficiency: null, performance: null});
+});
+
+test('parseAgxStats reads the busy time and the clock', () => {
+    deepEqual(parseAgxStats('pstate 10\nrequested_frequency_hz unsupported\nachieved_frequency_hz 1578000000\nbusy_ns 42\n'),
+        {busyNs: 42, clockHz: 1578000000});
+    deepEqual(parseAgxStats('busy_ns unsupported'), {busyNs: null, clockHz: null});
 });
 
 test('parseMeminfo parses MemTotal and MemAvailable, in bytes', () => {

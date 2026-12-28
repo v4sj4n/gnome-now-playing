@@ -20,8 +20,14 @@ install: $(SCHEMAS)
 	install -m644 LICENSE NOTICE "$(EXTENSIONS)/$(UUID)"
 
 # For the current user
-install-user:
+install-user: install-devices
 	$(MAKE) install DESTDIR= PREFIX="$(HOME)/.local"
+
+install-devices:
+	@if [ -d devices ]; then \
+		install -d "$(HOME)/.local/share/notchbar/devices"; \
+		cp -rp --remove-destination devices/. "$(HOME)/.local/share/notchbar/devices/"; \
+	fi
 
 # Without the compiled schema: GNOME Shell compiles it on install.
 zip: $(UUID).shell-extension.zip
@@ -43,4 +49,4 @@ check:
 		gjs -m $$test; \
 	done
 
-.PHONY: install install-user zip check
+.PHONY: install install-user install-devices zip check

@@ -1,7 +1,7 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
-import {Cover} from './cover.js';
+import {Cover, NotchCover} from './cover.js';
 import {PRIORITY_TABS} from '../services/pillPriority.js';
 
 const CENTER = Clutter.ActorAlign.CENTER;
@@ -14,10 +14,13 @@ export class Pill {
         this._colors = [];
         this._wave = wave;
         this.row = new St.BoxLayout({style_class: 'np-bar'});
-        this.lead = new St.BoxLayout({y_align: CENTER});
-        this.cover = new Cover(artwork, true);
+        this.lead = new St.BoxLayout();
+        this._cover = new Cover(artwork, true);
+        // Around the notch it is the end of that instead.
+        this._notchCover = new NotchCover(artwork);
         this._icon = new St.Icon({style_class: 'np-pill-icon', icon_size: 16, y_align: CENTER});
-        this.lead.add_child(this.cover.actor);
+        this.lead.add_child(this._cover.actor);
+        this.lead.add_child(this._notchCover.actor);
         this.lead.add_child(this._icon);
         this.row.add_child(this.lead);
         if (title)
@@ -38,7 +41,8 @@ export class Pill {
         this._priority = priority;
         const media = priority === 'media';
         const idle = priority === 'idle';
-        this.cover.actor.visible = media;
+        this._cover.actor.visible = media && !this.gap.visible;
+        this._notchCover.actor.visible = media && this.gap.visible;
         this._icon.visible = !media && (!idle || !this.gap.visible);
         this._icon.icon_size = compact || idle ? 16 : 20;
         if (idle)
@@ -53,6 +57,11 @@ export class Pill {
         this._label.text = labelText;
         this._syncDots(dotColors);
         this.tail.visible = !compact && (this.gap.visible || !idle || this._dots.visible);
+    }
+
+    syncCover(artwork) {
+        this._cover.sync(artwork);
+        this._notchCover.sync(artwork);
     }
 
     _syncDots(colors) {
@@ -77,7 +86,7 @@ export class Pill {
         const tab = PRIORITY_TABS[this._priority];
         if (tab) {
             const [lead, tail] = panel.landings(tab);
-            flights.push({from: this.cover.actor.visible ? this.cover.actor : this._icon, ...lead, side: -1});
+            flights.push({from: this._notchCover.actor.visible ? this._notchCover.picture : this._icon, ...lead, side: -1});
             flights.push({from: this._wave.visible ? this._wave : this._label, ...tail, side: 1});
         }
         if (this._dots.visible)

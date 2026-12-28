@@ -1,10 +1,33 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 
 const CENTER = Clutter.ActorAlign.CENTER;
 const VERTICAL = Clutter.Orientation.VERTICAL;
 // Of labels that are less important than the ones beside them.
 export const SECONDARY_OPACITY = 180;
+
+const BRIEFLY_MS = 1500;
+const brief = new WeakMap();
+
+/** Calls `begin`, and `end` a moment later unless the actor is gone by then. */
+export function briefly(actor, begin, end) {
+    if (!brief.has(actor)) {
+        actor.connect('destroy', () => {
+            if (brief.get(actor))
+                GLib.source_remove(brief.get(actor));
+            brief.set(actor, 0);
+        });
+    } else if (brief.get(actor)) {
+        GLib.source_remove(brief.get(actor));
+    }
+    begin();
+    brief.set(actor, GLib.timeout_add(GLib.PRIORITY_DEFAULT, BRIEFLY_MS, () => {
+        brief.set(actor, 0);
+        end();
+        return GLib.SOURCE_REMOVE;
+    }));
+}
 
 export function clock(seconds) {
     const hours = Math.floor(seconds / 3600);
@@ -54,7 +77,13 @@ export function placeholder(icon, text) {
         y_expand: true,
         y_align: CENTER,
     });
-    box.add_child(new St.Icon({icon_name: icon, x_align: CENTER}));
-    box.add_child(new St.Label({text, x_align: CENTER}));
+    // A box packs its children at the top: the two share the spare height, to meet in the middle.
+    box.add_child(new St.Icon({
+        icon_name: icon,
+        x_align: CENTER,
+        y_expand: true,
+        y_align: Clutter.ActorAlign.END,
+    }));
+    box.add_child(new St.Label({text, x_align: CENTER, y_expand: true, y_align: Clutter.ActorAlign.START}));
     return box;
 }

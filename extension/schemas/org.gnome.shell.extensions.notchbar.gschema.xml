@@ -110,10 +110,11 @@
         <choice value="hills"/>
         <choice value="wave"/>
         <choice value="line"/>
+        <choice value="fingerprint"/>
       </choices>
       <default>'hills'</default>
       <summary>Seek bar style</summary>
-      <description>Whether hills roll along the seek bar while music plays, its line is a wave, or it is a plain line.</description>
+      <description>Whether hills roll along the seek bar while music plays, its line is a wave, it is a plain line, or it records the loudness of the song as bars.</description>
     </key>
     <key name="clipboard-paused" type="b">
       <default>false</default>

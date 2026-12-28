@@ -49,10 +49,15 @@ export function entryCategory(entry) {
     return /^(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.)\S+$/i.test(entry.text ?? '') ? 'link' : 'text';
 }
 
+/** Whether a search finds an entry. There is nothing to find in an image. */
+export function matchesQuery(entry, query) {
+    return !query || (entry.type === 'text' && !!entry.text?.toLowerCase().includes(query.toLowerCase()));
+}
+
 /**
  * Enforces the two FIFO bounds on a newest-first entry list: keeps the first
  * maxTexts text entries and the first maxImages image entries, evicting the
- * older rest. Returns {kept, evicted}; does not mutate the input.
+ * older rest. Pinned entries always stay, and do not count. Returns {kept, evicted}; does not mutate the input.
  */
 export function trimEntries(entries, maxTexts, maxImages) {
     let texts = 0;
@@ -60,6 +65,10 @@ export function trimEntries(entries, maxTexts, maxImages) {
     const kept = [];
     const evicted = [];
     for (const entry of entries) {
+        if (entry.pinned) {
+            kept.push(entry);
+            continue;
+        }
         const count = entry.type === 'text' ? ++texts : ++images;
         const max = entry.type === 'text' ? maxTexts : maxImages;
         (count <= max ? kept : evicted).push(entry);

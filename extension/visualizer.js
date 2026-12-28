@@ -17,6 +17,8 @@ export class Visualizer {
         const actor = new St.DrawingArea({style_class: styleClass, y_align: Clutter.ActorAlign.CENTER});
         if (this._accent)
             actor.style = `-np-accent: ${this._accent};`;
+        actor._cachedColors = null;
+        actor.connect('style-changed', () => { actor._cachedColors = null; });
         actor.connect('repaint', () => this._paint(actor));
         actor.connect('destroy', () => (this._actors = this._actors.filter(other => other !== actor)));
         this._actors.push(actor);
@@ -66,9 +68,15 @@ export class Visualizer {
         const cr = actor.get_context();
         const [width, height] = actor.get_surface_size();
         const diameter = width / (2 * BANDS - 1);
-        const node = actor.get_theme_node();
-        const fg = node.get_foreground_color();
-        const accent = node.get_color('-np-accent');
+        // Cache theme colors — invalidate on style-changed.
+        if (!actor._cachedColors) {
+            const node = actor.get_theme_node();
+            actor._cachedColors = {
+                fg: node.get_foreground_color(),
+                accent: node.get_color('-np-accent'),
+            };
+        }
+        const {fg, accent} = actor._cachedColors;
         // Dark text means a light bar, where the accent needs its dark tone.
         if (0.2126 * fg.red + 0.7152 * fg.green + 0.0722 * fg.blue < 128) {
             const rgb = [accent.red, accent.green, accent.blue].map(channel => channel / 255);

@@ -15,6 +15,11 @@
     icon-size: 13px;
 }
 
+/* With the padding of the notch, as wide as the notch is high. */
+.np-notch-cover {
+    width: 22px;
+}
+
 .np-track {
     max-width: 168px;
     /* Between the end of a scrolling title and its start. */
@@ -149,14 +154,46 @@
 }
 
 .np-tabbar {
-    spacing: 3px;
-    padding: 4px;
     border-radius: 18px;
     background-color: rgba(128, 128, 128, 0.12);
 }
 
-.button.np-tab {
+.np-tabs {
+    spacing: 3px;
+    padding: 4px;
+}
+
+.button.np-tab, .button.np-tab-probe {
     border-radius: 14px;
+}
+
+/* The liquid in ui/tabBar.js flows behind the tabs, in the colour of the probe. */
+.np-tabbar .button.np-tab {
+    background-color: transparent;
+}
+
+.np-tabbar .button.np-tab:hover {
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.np-tabbar .button.np-tab:focus {
+    box-shadow: inset 0 0 0 2px -st-accent-color;
+}
+
+.np-tabbar .button.np-tab:checked, .np-tabbar .button.np-tab-probe:checked {
+    color: -st-accent-fg-color;
+    background-color: -st-accent-color;
+}
+
+.np-tabbar .button.np-tab:checked:focus {
+    box-shadow: inset 0 0 0 2px -st-accent-fg-color;
+}
+
+.np-tabbar .button.np-tab:checked {
+    background-color: transparent !important;
+}
+
+.button.np-tab {
     padding: 8px 2px;
     font-size: 0.88em;
 }
@@ -201,21 +238,21 @@
 }
 
 /* Keep the standalone player close to the bottom, with room below the selector. */
-.np-tab-content > .np-media-view {
+.np-tab-content > .np-media-view > .np-media-player {
     padding-top: 14px;
 }
 
 /* Media tab */
 .np-header {
-    spacing: 12px;
+    spacing: 14px;
 }
 
 .np-cover StIcon {
-    icon-size: 28px;
+    icon-size: 36px;
 }
 
 .np-open {
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 .np-open:hover, .np-open:focus {
@@ -226,8 +263,46 @@
     font-weight: bold;
 }
 
+/* The player on Home: the cover reaches the edge of the card. */
+.np-card.np-media-edge {
+    padding: 0;
+}
+
+.np-media-edge .np-media-player {
+    padding: 12px 14px 8px 0;
+}
+
+.np-media-edge .np-title {
+    font-size: 1.15em;
+}
+
+.np-media-edge .np-times {
+    spacing: 6px;
+}
+
+.np-edge-space {
+    width: 176px;
+}
+
+.np-edge-cover {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
+.np-open-edge {
+    width: 176px;
+    border-radius: 15px 0 0 15px;
+}
+
+.np-open-edge:focus {
+    box-shadow: inset 0 0 0 2px -st-accent-color;
+}
+
 .np-artist {
     font-size: 0.9em;
+}
+
+.np-album {
+    font-size: 0.8em;
 }
 
 .button.np-source {
@@ -248,7 +323,7 @@
     height: 44px;
 }
 
-.slider.np-seek.np-readonly {
+.slider.np-seek.np-readonly, .slider.np-seek.np-fingerprint {
     -slider-handle-radius: 0;
 }
 
@@ -349,12 +424,47 @@
     font-feature-settings: "tnum";
 }
 
-.np-weather {
+.np-switch {
+    border-radius: 99px;
+}
+
+.np-switch:focus {
+    box-shadow: 0 0 0 2px st-transparentize(-st-accent-color, 0.5);
+}
+
+.np-tile StIcon {
+    icon-size: 16px;
+}
+
+.np-tile:checked, .np-tile:checked:hover {
+    border-color: -st-accent-color;
+    background-color: st-transparentize(-st-accent-color, 0.8);
+}
+
+.np-entry {
+    padding: 8px 10px;
+    border-radius: 10px;
+}
+
+.np-qr-card {
     spacing: 15px;
 }
 
-.np-weather-icon {
-    icon-size: 56px;
+.np-qr-side {
+    spacing: 9px;
+}
+
+/* Clipboard tab */
+.np-clipboard-view .np-list {
+    max-height: 300px;
+}
+
+.np-list-caption {
+    padding: 6px 9px 3px;
+}
+
+.np-pinned {
+    color: -st-accent-color;
 }
 
 .np-empty {
@@ -365,6 +475,14 @@
     padding: 3px 12px;
     border-radius: 999px;
     font-size: 0.9em;
+}
+
+.np-units .button.np-chip {
+    padding: 3px 6px;
+}
+
+.np-units-side {
+    width: 40px;
 }
 
 .icon-button.np-small {
@@ -407,6 +525,14 @@
     spacing: 9px;
 }
 
+.np-shelf-empty {
+    min-height: 155px;
+}
+
+.np-shelf-empty .np-placeholder {
+    min-height: 0;
+}
+
 .button.np-row:checked {
     background-color: st-transparentize(-st-accent-color, 0.7);
 }
@@ -425,14 +551,47 @@
 }
 
 .np-tiles {
-    spacing: 6px;
+    spacing: 15px;
 }
 
-.np-tile {
-    padding: 9px 6px;
+.np-stat {
     spacing: 4px;
-    border-radius: 14px;
-    background-color: rgba(128, 128, 128, 0.14);
+}
+
+.np-copy-line {
+    spacing: 4px;
+}
+
+/* No taller than the value beside it. */
+.icon-button.np-copy {
+    padding: 1px 3px;
+}
+
+.icon-button.np-copy StIcon {
+    icon-size: 13px;
+}
+
+.np-core-groups {
+    spacing: 9px;
+}
+
+.np-core-header {
+    font-size: 0.85em;
+}
+
+.np-core {
+    spacing: 3px;
+}
+
+.np-core-track {
+    height: 36px;
+    border-radius: 4px;
+    color: -st-accent-color;
+    background-color: rgba(128, 128, 128, 0.22);
+}
+
+.np-core-value {
+    font-size: 0.75em;
 }
 
 .np-tile-label {
@@ -492,6 +651,22 @@
     -barlevel-active-background-color: #e62d42;
 }
 
+.np-usage {
+    padding: 9px 12px;
+    spacing: 3px;
+    border-radius: 12px;
+    background-color: rgba(128, 128, 128, 0.12);
+}
+
+.np-usage-unit {
+    padding-bottom: 4px;
+}
+
+.np-usage-chart {
+    height: 40px;
+    color: -st-accent-color;
+}
+
 .np-ai-line {
     spacing: 12px;
 }
@@ -528,7 +703,7 @@
     color: #e7f2f2;
 }
 
-.np-veme .np-card, .np-veme .np-tile, .np-veme .np-forecast {
+.np-veme .np-card, .np-veme .np-forecast {
     background-color: #263232;
     border-color: rgba(210, 238, 240, 0.07);
 }
@@ -537,7 +712,7 @@
     background-color: #303e3f;
 }
 
-.np-veme .button.np-tab:checked,
+.np-veme .button.np-tab:checked, .np-veme .button.np-tab-probe:checked,
 .np-veme .np-card .button.np-chip:checked,
 .np-veme .icon-button.default {
     color: #0b3739;
@@ -562,6 +737,10 @@
     box-shadow: inset 0 0 0 2px #d3f0f1;
 }
 
+.np-veme .np-core-track, .np-veme .np-usage-chart {
+    color: #85ced1;
+}
+
 /* Veme's light style. The notch itself stays black. */
 .np-veme-light .np-tabbar {
     background-color: #dfeaea;
@@ -580,7 +759,7 @@
     color: #10292a;
 }
 
-.np-veme-light .np-card, .np-veme-light .np-tile, .np-veme-light .np-forecast {
+.np-veme-light .np-card, .np-veme-light .np-forecast {
     background-color: #ffffff;
     border-color: rgba(13, 66, 69, 0.08);
 }
@@ -589,7 +768,7 @@
     background-color: #dfeaea;
 }
 
-.np-veme-light .button.np-tab:checked,
+.np-veme-light .button.np-tab:checked, .np-veme-light .button.np-tab-probe:checked,
 .np-veme-light .np-card .button.np-chip:checked,
 .np-veme-light .icon-button.default {
     color: #ffffff;
@@ -605,6 +784,10 @@
 
 .np-veme-light .np-caption, .np-veme-light .np-chevron,
 .np-veme-light .np-accent, .np-veme-light .np-ai-waiting {
+    color: #1c7378;
+}
+
+.np-veme-light .np-core-track, .np-veme-light .np-usage-chart {
     color: #1c7378;
 }
 

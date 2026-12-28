@@ -86,12 +86,20 @@ shadow *= 1.0 - cover;
 cogl_color_out = vec4(fill.rgb * alpha, alpha + shadow * (1.0 - alpha));
 `;
 
+// The snippet is identical for every instance; build it once and share it.
+let _sharedSnippet = null;
+function getSharedSnippet() {
+    if (!_sharedSnippet) {
+        _sharedSnippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, LIQUID_DECLARATIONS, null);
+        _sharedSnippet.set_replace(LIQUID_CODE);
+    }
+    return _sharedSnippet;
+}
+
 const LiquidEffect = GObject.registerClass(
 class NotchbarLiquidEffect extends Clutter.ShaderEffect {
     vfunc_get_static_snippet() {
-        const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, LIQUID_DECLARATIONS, null);
-        snippet.set_replace(LIQUID_CODE);
-        return snippet;
+        return getSharedSnippet();
     }
 
     set(uniforms) {
@@ -127,6 +135,7 @@ export class LiquidDrop {
         this._getPanelBox = getPanelBox;
         this._hasCamera = hasCamera;
         this._passengers = [];
+        this._raisePassengers = false;
         this._wingsHidden = false;
         this._menu = button.menu;
         this._actor = button.menu.actor;
@@ -147,6 +156,20 @@ export class LiquidDrop {
             border: [1, 1, 1, 0.12],
             borderWidth: 1,
             radius: 16,
+        };
+        // Pre-allocated uniform arrays — mutated in place each frame to avoid GC churn.
+        this._uniforms = {
+            size: [0, 0],
+            origin: [0, 0],
+            root: [0, 0, 0, 0],
+            body: [0, 0, 0, 0],
+            fluid: [0, 0, 0, 0],
+            look: [0, 0, 0],
+            ink: [0, 0, 0, 0],
+            surface: [0, 0, 0, 0],
+            rim: [0, 0, 0, 0],
+            loose: [0, 0],
+            line: [0, 0],
         };
 
         // The effect paints over it, and needs something to paint over.
@@ -216,6 +239,7 @@ export class LiquidDrop {
                     : null;
                 return {from, to, same: !!same, side, clone, start, end};
             });
+        this._raisePassengers = true;
         this._applyPassengers(this._lastShape);
     }
 
@@ -342,6 +366,11 @@ export class LiquidDrop {
         this._timeline.connect('new-frame', timeline => {
             if (this._destroyed)
                 return;
+            // The menu puts itself on top once it has opened, and its cards would hide what flies into them.
+            if (this._raisePassengers) {
+                this._raisePassengers = false;
+                Main.uiGroup.set_child_above_sibling(this._passengerLayer, null);
+            }
             if (this._waitingForTarget) {
                 const target = this._measureTarget();
                 if (!target)
@@ -460,21 +489,33 @@ export class LiquidDrop {
         const {_scale: scale, _anchor: anchor, _origin: origin, _size: size} = this;
         const {bg, border, borderWidth} = this._style;
         const {root} = shape;
-        const x = value => (value - anchor.x) * scale;
-        const y = value => (value - anchor.y) * scale;
-        this._effect.set({
-            size: [size.width, size.height],
-            origin: [(anchor.x - origin.x) * scale, (anchor.y - origin.y) * scale],
-            root: [x(root.x), root.halfWidth * scale, y(root.bottom), ROOT_RADIUS * scale],
-            body: [x(shape.cx), y(shape.cy), shape.width / 2 * scale, shape.height / 2 * scale],
-            fluid: [shape.radius * scale, shape.tension * scale, shape.neck * scale, shape.sag * scale],
-            look: [shape.tint, shape.shadow, anchor.wrapped ? 1 : 0],
-            ink: anchor.wrapped ? NOTCH_COLOR : bg,
-            surface: bg,
-            rim: border,
-            loose: shape.whole ? [1, y(anchor.top)] : [0, 0],
-            line: [borderWidth * scale, 1 / (this._canvas.get_resource_scale() || 1)],
-        });
+        const u = this._uniforms;
+        u.size[0] = size.width; u.size[1] = size.height;
+        u.origin[0] = (anchor.x - origin.x) * scale; u.origin[1] = (anchor.y - origin.y) * scale;
+        u.root[0] = (root.x - anchor.x) * scale;
+        u.root[1] = root.halfWidth * scale;
+        u.root[2] = (root.bottom - anchor.y) * scale;
+        u.root[3] = ROOT_RADIUS * scale;
+        u.body[0] = (shape.cx - anchor.x) * scale;
+        u.body[1] = (shape.cy - anchor.y) * scale;
+        u.body[2] = shape.width / 2 * scale;
+        u.body[3] = shape.height / 2 * scale;
+        u.fluid[0] = shape.radius * scale;
+        u.fluid[1] = shape.tension * scale;
+        u.fluid[2] = shape.neck * scale;
+        u.fluid[3] = shape.sag * scale;
+        u.look[0] = shape.tint; u.look[1] = shape.shadow; u.look[2] = anchor.wrapped ? 1 : 0;
+        u.ink = anchor.wrapped ? NOTCH_COLOR : bg;
+        u.surface = bg;
+        u.rim = border;
+        if (shape.whole) {
+            u.loose[0] = 1; u.loose[1] = (anchor.top - anchor.y) * scale;
+        } else {
+            u.loose[0] = 0; u.loose[1] = 0;
+        }
+        u.line[0] = borderWidth * scale;
+        u.line[1] = 1 / (this._canvas.get_resource_scale() || 1);
+        this._effect.set(u);
     }
 
     _finishOpen() {

@@ -10,7 +10,7 @@
 // edge of the camera, or the edge of the screen on a display without one.
 
 // The longest step that the springs are stable and exact enough with.
-const STEP = 1 / 240;
+export const STEP = 1 / 240;
 // After a hitch it goes on from where it was, rather than jumping to where it should be.
 const LONGEST_FRAME = 1 / 30;
 
