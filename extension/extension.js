@@ -18,7 +18,7 @@ import {Panel} from './panel.js';
 import {PopupHover} from './ui/popupHover.js';
 import {Pill} from './ui/pill.js';
 import {playerAccent} from './ui/playerColors.js';
-import {clock} from './ui/controls.js';
+import {clickable, clock} from './ui/controls.js';
 import {Players} from './players.js';
 import {ShelfDrop} from './shelfDrop.js';
 import {Spectrum} from './spectrum.js';
@@ -65,6 +65,7 @@ export default class Notchbar extends Extension {
         this._priority = 'idle';
         this.button = new PanelMenu.Button(0.5, 'Notchbar');
         this.button.add_style_class_name('np-bar-button');
+        clickable(this.button);
 
         this.title = new Title({style_class: 'np-track', y_align: Clutter.ActorAlign.CENTER});
         this.visualizer = new Visualizer(this.spectrum);
@@ -176,6 +177,7 @@ export default class Notchbar extends Extension {
             providerIcon,
             idleIcon,
             getPillState: () => this._pillState(),
+            onFilesDropped: (uris, notch) => this._onFilesDropped(uris, notch).catch(logError),
             onMotionChange: () => this._syncMotion(),
             onMenuStateChanged: (monitorIndex, open) => this.greeting?.onMenuStateChanged(monitorIndex, open),
         });
@@ -249,12 +251,13 @@ export default class Notchbar extends Extension {
     }
 
     // Shows what has just been dropped, on whichever tab the panel would have opened.
-    async _onFilesDropped(uris) {
+    async _onFilesDropped(uris, target = this) {
         await this.shelf.add(uris);
-        if (!this.button)
+        // Its display may be gone by now.
+        if (!target.button)
             return;
-        this.button.menu.open(PopupAnimation.FULL);
-        this.panel.setTab('shelf');
+        target.button.menu.open(PopupAnimation.FULL);
+        target.panel.setTab('shelf');
     }
 
     _computePillState() {

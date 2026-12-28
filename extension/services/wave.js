@@ -63,7 +63,9 @@ export function tones(rgb, fallback, light) {
     let [h, s, l] = toHsl(rgb);
     if (s < 0.15)
         [h, s, l] = toHsl(fallback);
-    s = clamp(s, 0.35, 0.7);
+    // A grey stays one: its hue is meaningless.
+    if (s >= 0.15)
+        s = clamp(s, 0.35, 0.7);
     return light
         ? [fromHsl(h, s, clamp(l, 0.26, 0.32)), fromHsl(h, s * 0.8, 0.5), fromHsl(h, s * 0.8, 0.66)]
         : [fromHsl(h, s, clamp(l, 0.66, 0.76)), fromHsl(h, s * 0.8, 0.5), fromHsl(h, s * 0.8, 0.36)];

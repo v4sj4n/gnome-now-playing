@@ -303,9 +303,10 @@ export class Notch {
                 leftBox.insert_child_at_index(container, actIdx + 1);
             }
         } else {
-            if (container.get_parent() === leftBox) {
+            // Only if it was moved here, and not by another extension.
+            if (this._origDateParent && container.get_parent() === leftBox) {
                 leftBox.remove_child(container);
-                const targetParent = this._origDateParent && this._origDateParent.get_stage()
+                const targetParent = this._origDateParent.get_stage()
                     ? this._origDateParent : centerBox;
                 const children = targetParent.get_children();
                 const idx = this._origDateIndex >= 0

@@ -88,5 +88,12 @@ test('a grey cover takes the fallback', () => {
     ok(near(tones([1, 1, 1], VEME, false)[0], VEME), 'not the accent');
 });
 
+test('a grey without a coloured fallback stays grey', () => {
+    for (const light of [false, true]) {
+        for (const [r, g, b] of tones([1, 1, 1], [1, 1, 1], light))
+            ok(r === g && g === b, `${[r, g, b]}`);
+    }
+});
+
 if (failures)
     System.exit(1);

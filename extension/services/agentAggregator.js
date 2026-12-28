@@ -20,6 +20,7 @@ Gio._promisify(Soup.Session.prototype, 'send_and_read_async', 'send_and_read_fin
 
 const POLL_INTERVAL_SECONDS = 3;
 const PRUNE_INTERVAL_SECONDS = 30;
+const T3_RETRY_MS = 60 * 1000;
 const RELOAD_DEBOUNCE_MS = 200;
 const DECODER = new TextDecoder();
 
@@ -50,6 +51,8 @@ export class AgentAggregator extends EventEmitter {
         this._sqlite = GLib.find_program_in_path('sqlite3');
         this._t3Stamp = null;
         this._t3Polling = false;
+        this._t3RetryAtMs = 0;
+        this._t3Error = '';
         this._dir = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_user_state_dir(), 'notchbar', 'agents',
         ]));
@@ -206,6 +209,8 @@ export class AgentAggregator extends EventEmitter {
         this._t3Polling = true;
         try {
             const enabled = this._settings.get_boolean('ai-t3code');
+            if (enabled && Date.now() < this._t3RetryAtMs)
+                return;
             const stamp = enabled ? await this._t3DatabaseStamp() : '';
             if (stamp === this._t3Stamp || this._cancellable.is_cancelled())
                 return;
@@ -213,6 +218,7 @@ export class AgentAggregator extends EventEmitter {
             if (this._cancellable.is_cancelled())
                 return;
             this._t3Stamp = stamp;
+            this._t3Error = '';
             const seen = new Set();
             for (const raw of sessions) {
                 const session = normalizeSession(raw, 't3code');
@@ -228,10 +234,20 @@ export class AgentAggregator extends EventEmitter {
         } catch (error) {
             if (this._cancellable.is_cancelled())
                 return;
-            console.warn(`Notchbar: cannot read T3 Code sessions: ${error.message}`);
-            // With another schema this would fail every time; a locked database would not.
-            if (!/locked|busy/.test(error.message))
-                this._sqlite = null;
+            if (error.message !== this._t3Error)
+                console.warn(`Notchbar: cannot read T3 Code sessions: ${error.message}`);
+            this._t3Error = error.message;
+            if (/locked|busy/.test(error.message))
+                return;
+            // An update of T3 Code can break this for a while, or for good with another schema.
+            // Try again later, without sessions that would never end until then.
+            this._t3RetryAtMs = Date.now() + T3_RETRY_MS;
+            this._t3Stamp = null;
+            for (const [id, session] of this._sessions) {
+                if (session.source === 't3code')
+                    this._sessions.delete(id);
+            }
+            this._emitIfChanged();
         } finally {
             this._t3Polling = false;
         }

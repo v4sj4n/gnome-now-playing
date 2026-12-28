@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
+import {PopupAnimation} from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -10,6 +11,8 @@ import {Hint} from './hint.js';
 import {LiquidDrop} from './liquidDrop.js';
 import {findMonitorCutout} from './notch.js';
 import {Panel} from './panel.js';
+import {ShelfDrop} from './shelfDrop.js';
+import {clickable} from './ui/controls.js';
 import {PopupHover} from './ui/popupHover.js';
 import {Pill} from './ui/pill.js';
 import {monitorMode} from './services/displayMode.js';
@@ -34,6 +37,7 @@ class ExtraNotch {
 
         this.button = new PanelMenu.Button(0.5, 'Notchbar');
         this.button.add_style_class_name('np-bar-button');
+        clickable(this.button);
         Main.panel.menuManager?.addMenu(this.button.menu);
         this._pill = new Pill({
             artwork: manager.artwork,
@@ -78,6 +82,11 @@ class ExtraNotch {
             getPassengers: () => this._pill.flights(this.panel),
             getPanelBox: () => this._vemeBox,
             hasCamera: () => !this._emulated,
+        });
+
+        this._shelfDrop = new ShelfDrop(this.button, uris => manager.onFilesDropped(uris, this), {
+            getPanelBox: () => this._vemeBox,
+            getMonitor: () => this._currentMonitor(),
         });
 
         this._hover = new PopupHover(this.button, this.panel, this._settings);
@@ -237,7 +246,8 @@ class ExtraNotch {
         this._chrome.set_position(monitor.x + start, monitor.y);
         this._chrome.set_size(width, notchHeight);
         this.button.set_height(notchHeight);
-        this._chrome.show();
+        // As the shell does for its chrome, which it only checks when fullscreen starts or ends.
+        this._chrome.visible = !(global.window_group.visible && monitor.inFullscreen);
         this.button.menu.setSourceAlignment((geometry.center - start) / width);
     }
 
@@ -263,6 +273,8 @@ class ExtraNotch {
             return;
         this._destroyed = true;
         this._hover.destroy();
+        this._shelfDrop.destroy();
+        this._shelfDrop = null;
         this.button.menu.disconnectObject(this);
         this.button.disconnectObject(this);
         this._vemeBox?.disconnectObject(this);
@@ -273,6 +285,8 @@ class ExtraNotch {
         this._liquidDrop = null;
         this._hint.destroy();
         this._hint = null;
+        // The menu manager would keep an open menu as its active one.
+        this.button.menu.close(PopupAnimation.NONE);
         Main.panel.menuManager?.removeMenu(this.button.menu);
         this.button.destroy();
         this.button = null;
@@ -297,6 +311,7 @@ export class ExtraNotches {
         idleIcon,
         getPillState,
         onMotionChange,
+        onFilesDropped,
         onMenuStateChanged = null,
     }) {
         this.settings = settings;
@@ -308,6 +323,7 @@ export class ExtraNotches {
         this.idleIcon = idleIcon;
         this.getPillState = getPillState;
         this.onMotionChange = onMotionChange;
+        this.onFilesDropped = onFilesDropped;
         this.onMenuStateChanged = onMenuStateChanged;
 
         this._entries = new Map();
@@ -343,6 +359,15 @@ export class ExtraNotches {
             this._vemeSettings = loadVemeSettings(extension.dir?.get_child('schemas')?.get_path() ?? null);
             this._vemeSettings?.connectObject(
                 `changed::${VEME_ALL_DISPLAYS_KEY}`, () => this._queueSync(), this);
+            // Disabling another extension makes the shell restart those after it, without a
+            // state change. Veme then has new panels.
+            const notches = this;
+            this._injections.overrideMethod(active, 'enable', original => function () {
+                const result = original.call(this);
+                notches._reattach = true;
+                notches._queueSync();
+                return result;
+            });
             // Veme now stores ExtraPanels alongside other modules. Older versions
             // expose it directly. Release our children before Veme destroys its bars.
             const extraPanels = active._extraPanels ?? active._modules?.find(
@@ -381,7 +406,13 @@ export class ExtraNotches {
             return;
         this._syncIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._syncIdle = 0;
-            this.sync();
+            if (this._reattach) {
+                this._reattach = false;
+                this._detachVeme();
+                this._attachVeme(Main.extensionManager.lookup(VEME_UUID));
+            } else {
+                this.sync();
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
